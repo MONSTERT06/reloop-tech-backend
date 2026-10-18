@@ -1,0 +1,72 @@
+<?php
+
+use App\Http\Controllers\Api\AdminController;
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BuyerController;
+use App\Http\Controllers\Api\InspectorController;
+use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| API Routes - ReLoop Tech Circular E-commerce
+|--------------------------------------------------------------------------
+*/
+
+// ==========================================
+// 1. PUBLIC & AUTHENTICATION ROUTES
+// ==========================================
+Route::prefix('auth')->group(function () {
+    Route::post('/register', [AuthController::class, 'register']);
+    Route::post('/login', [AuthController::class, 'login']);
+
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::post('/logout', [AuthController::class, 'logout']);
+        Route::get('/profile', [AuthController::class, 'profile']);
+    });
+});
+
+// ==========================================
+// 2. ADMIN ROLE PROTECTED ROUTES (/api/admin/*)
+// ==========================================
+Route::prefix('admin')
+    ->middleware(['auth:sanctum', 'role:ADMIN'])
+    ->group(function () {
+        Route::get('/dashboard', [AdminController::class, 'dashboard']);
+        Route::get('/users', [AdminController::class, 'users']);
+        Route::post('/users/assign-role', [AdminController::class, 'assignRole']);
+        Route::post('/product-models', [AdminController::class, 'createProductModel']);
+        Route::get('/orders', [AdminController::class, 'orders']);
+        Route::get('/roles', [AdminController::class, 'roles']);
+    });
+
+// ==========================================
+// 3. INSPECTOR ROLE PROTECTED ROUTES (/api/inspector/*)
+// ==========================================
+Route::prefix('inspector')
+    ->middleware(['auth:sanctum', 'role:INSPECTOR'])
+    ->group(function () {
+        Route::get('/queue', [InspectorController::class, 'queue']);
+        Route::post('/inspections/start', [InspectorController::class, 'startInspection']);
+        Route::post('/inspections/{inspectionId}/tests', [InspectorController::class, 'submitTests']);
+        Route::post('/inspections/{inspectionId}/grade', [InspectorController::class, 'assessGrade']);
+        Route::post('/inspections/{inspectionId}/valuation', [InspectorController::class, 'issueValuation']);
+        Route::post('/device-passports/snapshot', [InspectorController::class, 'createPassportSnapshot']);
+        Route::get('/grading-policies', [InspectorController::class, 'gradingPolicies']);
+    });
+
+// ==========================================
+// 4. BUYER ROLE PROTECTED ROUTES (/api/buyer/*)
+// ==========================================
+Route::prefix('buyer')
+    ->middleware(['auth:sanctum', 'role:BUYER'])
+    ->group(function () {
+        Route::get('/listings', [BuyerController::class, 'listings']);
+        Route::get('/listings/{listingId}', [BuyerController::class, 'showListing']);
+        Route::get('/cart', [BuyerController::class, 'getCart']);
+        Route::post('/cart/add', [BuyerController::class, 'addToCart']);
+        Route::post('/cart/remove', [BuyerController::class, 'removeFromCart']);
+        Route::post('/listings/{listingId}/reserve', [BuyerController::class, 'reserve']);
+        Route::post('/checkout', [BuyerController::class, 'checkout']);
+        Route::get('/orders', [BuyerController::class, 'orders']);
+        Route::post('/trade-in', [BuyerController::class, 'submitTradeIn']);
+    });

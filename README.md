@@ -1,0 +1,264 @@
+# ReLoop Tech - Nền Tảng Thương Mại Điện Tử Tuần Hoàn (Circular E-Commerce)
+
+> **Hệ sinh thái B2C Bán máy điện tử đã kiểm định (Certified Pre-Owned) & C2B Thu mua máy cũ (Trade-in)**
+
+---
+
+## 1. Giới Thiệu Đồ Án & Tổng Quan Kiến Trúc
+
+**ReLoop Tech** là nền tảng thương mại điện tử chuyên biệt cho các thiết bị điện tử tuần hoàn (Smartphones, Tablets,...). Dự án giải quyết trọn vẹn bài toán vòng đời thiết bị (Device Lifecycle) thông qua 2 trục nghiệp vụ cốt lõi:
+1. **C2B (Consumer-to-Business) Trade-in & Inspection:** Người dùng cá nhân gửi yêu cầu bán lại máy cũ, kỹ thuật viên tiến hành thẩm định phần cứng/phần mềm 360°, chấm điểm phân hạng (Grade Assessment), định giá theo chính sách và tạo **Device Passport** (Hộ chiếu kỹ thuật số) định danh duy nhất cho từng máy vật lý.
+2. **B2C (Business-to-Consumer) Certified Pre-Owned Marketplace:** Niêm yết bán các máy đã kiểm định minh bạch lịch sử, hỗ trợ giữ chỗ (Reservation trong 10 phút), giỏ hàng, đặt hàng và cổng thanh toán giao dịch.
+
+### Kiến Trúc Phần Mềm (Layered Architecture)
+Hệ thống tuân thủ nghiêm ngặt mô hình kiến trúc phân lớp tách biệt trách nhiệm:
+```
+[Client Request]
+       │
+       ▼
+[Route & Middleware] (Sanctum Auth + CheckRole RBAC Guard)
+       │
+       ▼
+[Controller] (Xác thực Request Data & Format JSON Response)
+       │
+       ▼
+[Service Layer] (Chứa toàn bộ Business Rules, Transaction & Workflow)
+       │
+       ▼
+[Repository Layer / Domain Model / Eloquent Entity] (Tương tác CSDL & Data Access)
+       │
+       ▼
+[Database] (MySQL 8.0+ / UUIDv4 Dynamic Entities + BigIncrement Master Data)
+```
+
+---
+
+## 2. Quy Tắc Thiết Kế CSDL & Quy Chuẩn Khóa Chính (Primary Keys)
+
+Hệ thống được thiết kế tối ưu cho mô hình thương mại điện tử tuần hoàn với **32 bảng CSDL**, phân bổ thành 4 nhóm nghiệp vụ chính:
+
+| Nhóm Bảng | Quy Tắc Khóa Chính | Ý Nghĩa Nghiệp Vụ |
+| :--- | :--- | :--- |
+| **Catalog Master Data** (`roles`, `categories`, `brands`, `product_models`, `grading_policies`) | `BIGINCREMENT` (`role_id`, `category_id`,...) | Danh mục tĩnh, dữ liệu tra cứu ổn định, tối ưu hóa index dạng số nguyên. |
+| **Dynamic & Transactional Entities** (`users`, `device_units`, `device_passports`, `trade_in_requests`, `inspections`, `listings`, `orders`, `payments`,...) | `UUIDv4` (`user_id`, `device_unit_id`, `order_id`,...) | Thực thể động, bảo mật định danh, chống lộ ID tự tăng (ID enumeration attack), hỗ trợ phân tán dữ liệu và audit an toàn. |
+
+### 4 Phân Nhóm CSDL Cốt Lõi:
+- **Group 1: Auth & RBAC:** `users`, `roles`, `user_roles`, `personal_access_tokens`.
+- **Group 2: Catalog & Device Identification (Trục định danh máy vật lý):** `categories`, `brands`, `product_models`, `specifications`, `device_units`, `device_identifiers`, `lifecycle_cycles`, `custody_records`, `device_passports`, `passport_versions`.
+- **Group 3: C2B Trade-in & Inspection:** `trade_in_requests`, `evidences`, `inspections`, `test_results`, `grading_policies`, `grade_assessments`, `valuations`, `quote_decisions`, `acquisitions`, `payouts`.
+- **Group 4: B2C Listing, Cart, Order & Payment:** `listings`, `carts`, `cart_items`, `orders`, `order_items`, `reservations`, `payments`, `payment_transactions`, `payment_callbacks`.
+
+---
+
+## 3. Chuẩn API Response (API Response Standard)
+
+Mọi phản hồi từ REST API đều tuân thủ cấu trúc JSON tiêu chuẩn sau:
+
+```json
+{
+  "success": true,
+  "message": "Thao tác thành công",
+  "data": {
+    "item": "..."
+  },
+  "errors": null
+}
+```
+
+Trường hợp lỗi nghiệp vụ / xác thực / phân quyền:
+```json
+{
+  "success": false,
+  "message": "Bạn không có quyền truy cập chức năng này.",
+  "data": null,
+  "errors": {
+    "required_roles": ["ADMIN"],
+    "user_roles": ["BUYER"]
+  }
+}
+```
+
+---
+
+## 4. Hướng Dẫn Cài Đặt Chi Tiết (Setup Guide)
+
+### Cách 1: Khởi Chạy Nhanh Bằng Docker & Docker Compose (Khuyên Dùng)
+
+Dự án đã đóng gói sẵn môi trường Docker hoàn chỉnh gồm 3 container độc lập:
+- **`reloop_app`**: PHP 8.2-FPM kèm Composer 2 và các PHP extension cần thiết (`pdo_mysql`, `mbstring`, `exif`, `pcntl`, `bcmath`, `gd`, `zip`).
+- **`reloop_web`**: Nginx Web Server (Proxy sang PHP-FPM, mở cổng `8000:80`, hỗ trợ upload ảnh/video kiểm định đến 64MB).
+- **`reloop_db`**: MySQL 8.0 Server (Mở cổng `3306:3306`, lưu trữ bền vững qua volume `reloop_db_data`, tích hợp healthcheck).
+
+#### Các bước khởi chạy bằng Docker:
+
+```bash
+# 1. Clone repository
+git clone https://github.com/your-org/reloop-tech.git
+cd reloop-tech
+
+# 2. Tạo tệp .env cho môi trường Docker
+cp .env.example .env
+
+# Lưu ý: Trong file .env, biến DB_HOST đã được thiết lập sẵn là `db` để kết nối vào container MySQL:
+# DB_CONNECTION=mysql
+# DB_HOST=db
+# DB_PORT=3306
+# DB_DATABASE=reloop_tech
+# DB_USERNAME=reloop_user
+# DB_PASSWORD=reloop_password
+
+# 3. Khởi động và build toàn bộ cụm container trong nền
+docker compose up -d --build
+
+# 4. Cài đặt Composer dependencies trong container App
+docker compose exec app composer install
+
+# 5. Tạo Application Key
+docker compose exec app php artisan key:generate
+
+# 6. Chạy Migration và Seed dữ liệu Master Data + Test Accounts
+docker compose exec app php artisan migrate:fresh --seed
+
+# 7. (Tùy chọn) Chạy bộ kiểm thử tự động trong container
+docker compose exec app php artisan test
+```
+
+Ứng dụng sẽ sẵn sàng tại: **`http://localhost:8000`**
+
+#### Các lệnh Docker hữu ích trong quá trình phát triển:
+```bash
+# Xem logs container App theo thời gian thực
+docker compose logs -f app
+
+# Xem logs Nginx Web Server
+docker compose logs -f web
+
+# Truy cập vào shell của container App
+docker compose exec app bash
+
+# Dừng cụm container
+docker compose down
+
+# Dừng và xóa toàn bộ volumes dữ liệu CSDL
+docker compose down -v
+```
+
+---
+
+### Cách 2: Cài Đặt Trực Tiếp Trên Máy Cục Bộ (Local Machine)
+
+#### Yêu cầu môi trường:
+- PHP >= 8.2 (kèm extension: `pdo_mysql`, `mbstring`, `openssl`, `bcmath`, `curl`, `gd`, `zip`)
+- Composer >= 2.x
+- MySQL Server >= 8.0 (XAMPP / Laragon / Native MySQL)
+
+#### Các bước thực hiện:
+
+```bash
+# 1. Clone source code dự án
+git clone https://github.com/your-org/reloop-tech.git
+cd reloop-tech
+
+# 2. Cài đặt các thư viện phụ thuộc PHP
+composer install
+
+# 3. Tạo tệp cấu hình môi trường từ mẫu
+cp .env.example .env
+
+# 4. Tạo mã khóa bảo mật cho ứng dụng
+php artisan key:generate
+
+# 5. Cấu hình CSDL trong tệp .env (Mặc định cho Local MySQL):
+# Đổi DB_HOST=127.0.0.1 và điều chỉnh thông tin root/password:
+# DB_CONNECTION=mysql
+# DB_HOST=127.0.0.1
+# DB_PORT=3306
+# DB_DATABASE=reloop_tech
+# DB_USERNAME=root
+# DB_PASSWORD=
+
+# 6. Chạy Migration và nạp dữ liệu khởi tạo (Master Data & Test Accounts)
+php artisan migrate:fresh --seed
+
+# 7. Khởi chạy máy chủ phát triển
+php artisan serve
+```
+
+Máy chủ API sẽ hoạt động tại: **`http://127.0.0.1:8000`**
+
+---
+
+## 5. Bảng Tài Khoản Kiểm Thử Chuẩn (Test Accounts)
+
+Tất cả tài khoản kiểm thử mặc định sử dụng mật khẩu: `12345678`
+
+| STT | Họ & Tên | Email Đăng Nhập | Mật Khẩu | Vai Trò (`role_code`) | Phạm Vi Quyền Hạn |
+| :---: | :--- | :--- | :---: | :---: | :--- |
+| **1** | System Administrator | `admin@reloop.vn` | `12345678` | **`ADMIN`** | Toàn quyền quản trị hệ thống: Thống kê dashboard, phân quyền User, tạo Model máy, xem danh sách đơn hàng. |
+| **2** | Senior Inspector | `inspector@reloop.vn` | `12345678` | **`INSPECTOR`** | Kỹ thuật viên kiểm định: Tiếp nhận hàng chờ thu mua, test linh kiện, phân hạng máy, định giá (48h), tạo Device Passport. |
+| **3** | Regular Buyer | `buyer@reloop.vn` | `12345678` | **`BUYER`** | Khách hàng: Duyệt sản phẩm marketplace, quản lý giỏ hàng, giữ chỗ máy (10 phút), thanh toán đơn hàng, gửi yêu cầu thu mua C2B. |
+| **4** | Customer Support (Role) | *Có sẵn role `CSKH`* | - | **`CSKH`** | Chăm sóc khách hàng & hỗ trợ giải quyết khiếu nại. |
+
+---
+
+## 6. Danh Mục API Endpoints & RBAC Protection
+
+### A. Authentication (`/api/auth/*`)
+- `POST /api/auth/register` : Đăng ký tài khoản mới (Mặc định gán role `BUYER`).
+- `POST /api/auth/login` : Đăng nhập & cấp phát Sanctum Token kèm danh sách roles.
+- `POST /api/auth/logout` : Đăng xuất & thu hồi Token hiện tại (*Yêu cầu Auth*).
+- `GET  /api/auth/profile` : Lấy thông tin tài khoản đang đăng nhập (*Yêu cầu Auth*).
+
+### B. Admin Routes (`/api/admin/*` - *Middleware: auth:sanctum + role:ADMIN*)
+- `GET  /api/admin/dashboard` : Thống kê tổng quan sàn (users, devices, listings, orders, trade-ins, revenue).
+- `GET  /api/admin/users` : Danh sách tất cả người dùng và vai trò liên kết.
+- `POST /api/admin/users/assign-role` : Gán vai trò cho người dùng cụ thể.
+- `POST /api/admin/product-models` : Thêm mới Product Model theo Brand và Category.
+- `GET  /api/admin/orders` : Danh sách toàn bộ đơn hàng trên sàn.
+- `GET  /api/admin/roles` : Danh sách vai trò trong hệ thống.
+
+### C. Inspector Routes (`/api/inspector/*` - *Middleware: auth:sanctum + role:INSPECTOR*)
+- `GET  /api/inspector/queue` : Hàng chờ các yêu cầu thu mua máy cũ cần kiểm định.
+- `POST /api/inspector/inspections/start` : Bắt đầu quy trình kiểm định một máy cụ thể.
+- `POST /api/inspector/inspections/{id}/tests` : Nhập kết quả chẩn đoán từng linh kiện (Màn hình, pin, camera, face ID,...).
+- `POST /api/inspector/inspections/{id}/grade` : Chấm điểm phân hạng chất lượng (Grade A, Grade B,...).
+- `POST /api/inspector/inspections/{id}/valuation` : Đưa ra báo giá thu mua chính thức (Có thời hạn 48 giờ).
+- `POST /api/inspector/device-passports/snapshot` : Sinh phiên bản mới của Device Passport.
+- `GET  /api/inspector/grading-policies` : Xem tiêu chuẩn phân hạng máy.
+
+### D. Buyer Routes (`/api/buyer/*` - *Middleware: auth:sanctum + role:BUYER*)
+- `GET  /api/buyer/listings` : Xem danh sách máy đang bán trên marketplace.
+- `GET  /api/buyer/listings/{id}` : Xem chi tiết máy kèm dữ liệu Device Passport minh bạch.
+- `GET  /api/buyer/cart` : Xem giỏ hàng cá nhân.
+- `POST /api/buyer/cart/add` : Thêm máy vào giỏ hàng.
+- `POST /api/buyer/cart/remove` : Xóa máy khỏi giỏ hàng.
+- `POST /api/buyer/listings/{id}/reserve` : Giữ chỗ độc quyền máy trong **10 phút** để tiến hành thanh toán.
+- `POST /api/buyer/checkout` : Chốt mua máy, sinh đơn hàng và bản ghi thanh toán.
+- `GET  /api/buyer/orders` : Lịch sử mua hàng của người dùng.
+- `POST /api/buyer/trade-in` : Tạo yêu cầu thu mua máy cũ (kèm giá sơ bộ và hình ảnh/video bằng chứng).
+
+---
+
+## 7. Chạy Bộ Kiểm Thử Tự Động (Automated Testing)
+
+Dự án đã tích hợp sẵn Feature Test toàn diện kiểm tra tính năng xác thực và phân quyền RBAC:
+
+```bash
+# Chạy bộ test tính năng Auth & Role Guard
+php artisan test --filter=ReLoopTechAuthAndRoleTest
+```
+
+Kết quả:
+```
+PASS Tests\Feature\ReLoopTechAuthAndRoleTest
+✓ admin can login and access admin dashboard
+✓ admin forbidden from inspector routes
+✓ inspector can access queue
+✓ buyer cart and trade in
+✓ unauthenticated request returns standard json
+```
+
+---
+
+## 8. Bản Quyền & Giấy Phép
+Dự án được xây dựng và phát triển dưới giấy phép mã nguồn mở [MIT License](LICENSE).

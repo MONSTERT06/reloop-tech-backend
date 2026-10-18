@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+
+class TradeInRequest extends Model
+{
+    use HasFactory, HasUuids;
+
+    protected $table = 'trade_in_requests';
+    protected $primaryKey = 'request_id';
+    protected $keyType = 'string';
+    public $incrementing = false;
+
+    protected $fillable = [
+        'user_id',
+        'model_id',
+        'status',
+        'preliminary_price',
+    ];
+
+    protected $casts = [
+        'preliminary_price' => 'decimal:0',
+    ];
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id', 'user_id');
+    }
+
+    public function productModel(): BelongsTo
+    {
+        return $this->belongsTo(ProductModel::class, 'model_id', 'model_id');
+    }
+
+    public function evidences(): HasMany
+    {
+        return $this->hasMany(Evidence::class, 'request_id', 'request_id');
+    }
+
+    public function inspections(): HasMany
+    {
+        return $this->hasMany(Inspection::class, 'request_id', 'request_id');
+    }
+
+    public function latestInspection(): HasOne
+    {
+        return $this->hasOne(Inspection::class, 'request_id', 'request_id')->latestOfMany();
+    }
+}
