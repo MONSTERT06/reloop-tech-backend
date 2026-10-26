@@ -19,6 +19,8 @@ interface OrderRepositoryInterface
 
     public function createOrder(string $buyerId, array $listingIds, float $totalAmount): Order;
 
+    public function releaseExpiredReservations(): void;
+
     public function getUserOrders(string $buyerId): Collection;
 
     public function getAllOrders(): Collection;

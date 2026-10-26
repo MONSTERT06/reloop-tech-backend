@@ -21,10 +21,18 @@ class OrderItem extends Model
         'listing_id',
         'price_at_purchase',
         'passport_version_id',
+        'product_name',
+        'device_passport_code',
+        'unit_price',
+        'serial_number',
+        'grade',
+        'specs_snapshot',
     ];
 
     protected $casts = [
         'price_at_purchase' => 'decimal:0',
+        'unit_price' => 'decimal:0',
+        'specs_snapshot' => 'array',
     ];
 
     public function order(): BelongsTo

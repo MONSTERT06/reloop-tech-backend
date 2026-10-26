@@ -19,17 +19,13 @@ class BuyerService
         protected OrderRepositoryInterface $orderRepository
     ) {}
 
-    /**
-     * Get active marketplace listings.
-     */
     public function getMarketplaceListings(): Collection
     {
+        $this->orderRepository->releaseExpiredReservations();
+
         return $this->catalogRepository->getActiveListings();
     }
 
-    /**
-     * Get specific listing with its digital passport snapshot.
-     */
     public function getListingDetails(string $listingId): Listing
     {
         $listing = $this->catalogRepository->findListingById($listingId);
@@ -40,17 +36,11 @@ class BuyerService
         return $listing;
     }
 
-    /**
-     * Get user cart.
-     */
     public function getCart(string $userId): Cart
     {
         return $this->orderRepository->getOrCreateCart($userId);
     }
 
-    /**
-     * Add listing to cart.
-     */
     public function addToCart(string $userId, string $listingId): void
     {
         $cart = $this->orderRepository->getOrCreateCart($userId);
@@ -63,46 +53,20 @@ class BuyerService
         $this->orderRepository->addItemToCart($cart->cart_id, $listingId);
     }
 
-    /**
-     * Remove listing from cart.
-     */
     public function removeFromCart(string $userId, string $listingId): void
     {
         $cart = $this->orderRepository->getOrCreateCart($userId);
         $this->orderRepository->removeItemFromCart($cart->cart_id, $listingId);
     }
 
-    /**
-     * Reserve device for 10 minutes.
-     */
     public function reserveDevice(string $userId, string $listingId): Reservation
     {
-        $listing = Listing::findOrFail($listingId);
-
-        if ($listing->status !== 'ACTIVE') {
-            throw ValidationException::withMessages(['listing' => ['Thiết bị này đang được giữ chỗ hoặc đã bán.']]);
-        }
-
-        // Check active reservation
-        $existing = Reservation::where('listing_id', $listingId)
-            ->where('status', 'ACTIVE')
-            ->where('expires_at', '>', now())
-            ->first();
-
-        if ($existing && $existing->buyer_id !== $userId) {
-            throw ValidationException::withMessages(['reservation' => ['Thiết bị đang được người khác giữ chỗ trong 10 phút.']]);
-        }
-
-        $listing->update(['status' => 'RESERVED']);
-
         return $this->orderRepository->reserveListing($listingId, $userId, 10);
     }
 
-    /**
-     * Checkout items and generate order.
-     */
     public function checkout(string $userId, array $listingIds): Order
     {
+        $this->orderRepository->releaseExpiredReservations();
         $listings = Listing::whereIn('listing_id', $listingIds)->get();
 
         if ($listings->isEmpty()) {
@@ -110,10 +74,8 @@ class BuyerService
         }
 
         $totalAmount = $listings->sum('price');
-
         $order = $this->orderRepository->createOrder($userId, $listingIds, (float) $totalAmount);
 
-        // Remove ordered items from cart
         $cart = $this->orderRepository->getOrCreateCart($userId);
         foreach ($listingIds as $id) {
             $this->orderRepository->removeItemFromCart($cart->cart_id, $id);
@@ -122,17 +84,11 @@ class BuyerService
         return $order;
     }
 
-    /**
-     * List user orders.
-     */
     public function getOrders(string $userId): Collection
     {
         return $this->orderRepository->getUserOrders($userId);
     }
 
-    /**
-     * Create a C2B Trade-in request.
-     */
     public function createTradeInRequest(string $userId, array $data): TradeInRequest
     {
         $request = TradeInRequest::create([
@@ -143,10 +99,10 @@ class BuyerService
         ]);
 
         if (! empty($data['evidences']) && is_array($data['evidences'])) {
-            foreach ($data['evidences'] as $ev) {
+            foreach ($data['evidences'] as $evidence) {
                 $request->evidences()->create([
-                    'media_url' => $ev['media_url'],
-                    'evidence_type' => $ev['evidence_type'] ?? 'PHOTO',
+                    'media_url' => $evidence['media_url'],
+                    'evidence_type' => $evidence['evidence_type'] ?? 'PHOTO',
                 ]);
             }
         }

@@ -260,5 +260,32 @@ PASS Tests\Feature\ReLoopTechAuthAndRoleTest
 
 ---
 
-## 8. Bản Quyền & Giấy Phép
+## 8. R05 - Chống tranh mua & bảo toàn lịch sử đơn hàng
+
+Luồng reserve/checkout khóa pessimistic từng listing bằng `DB::transaction()` và
+`lockForUpdate()`. Chỉ buyer đầu tiên nhận được reservation 10 phút; request
+tranh mua sau nhận HTTP `409` với thông báo thiết bị đã được giữ chỗ hoặc đặt mua.
+
+Reservation hết hạn được giải phóng bằng command:
+
+```bash
+php artisan reservations:expire
+```
+
+Command được scheduler chạy mỗi phút. Marketplace, reserve và checkout cũng
+thực hiện lazy cleanup để không giữ thiết bị quá hạn khi scheduler chưa chạy.
+
+Khi tạo order, `orders.snapshot_data` và các cột snapshot trong `order_items`
+(`product_name`, `device_passport_code`, `unit_price`/`price_at_purchase`,
+`serial_number`, `grade`, `specs_snapshot`) được ghi tại thời điểm mua. Vì vậy
+thay đổi product master, giá listing hoặc passport version không làm thay đổi
+lịch sử đơn cũ.
+
+Chạy tiêu chí nghiệm thu R05:
+
+```bash
+php artisan test --filter=R05ConcurrencyAndOrderHistoryTest
+```
+
+## 9. Bản Quyền & Giấy Phép
 Dự án được xây dựng và phát triển dưới giấy phép mã nguồn mở [MIT License](LICENSE).

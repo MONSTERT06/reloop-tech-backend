@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\BuyerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class BuyerController extends Controller
 {
@@ -82,7 +83,15 @@ class BuyerController extends Controller
      */
     public function reserve(Request $request, string $listingId): JsonResponse
     {
-        $reservation = $this->buyerService->reserveDevice($request->user()->user_id, $listingId);
+        try {
+            $reservation = $this->buyerService->reserveDevice($request->user()->user_id, $listingId);
+        } catch (ValidationException $exception) {
+            return $this->errorResponse(
+                $exception->errors()['reservation'][0] ?? 'Thiết bị này đã được người khác giữ chỗ hoặc đặt mua',
+                $exception->errors(),
+                409
+            );
+        }
 
         return $this->successResponse($reservation, 'Giữ chỗ thiết bị thành công (Hiệu lực: 10 phút).', 201);
     }
@@ -98,7 +107,19 @@ class BuyerController extends Controller
             'listing_ids.*' => 'required|uuid|exists:listings,listing_id',
         ]);
 
-        $order = $this->buyerService->checkout($request->user()->user_id, $data['listing_ids']);
+        try {
+            $order = $this->buyerService->checkout($request->user()->user_id, $data['listing_ids']);
+        } catch (ValidationException $exception) {
+            if (isset($exception->errors()['reservation'])) {
+                return $this->errorResponse(
+                    $exception->errors()['reservation'][0],
+                    $exception->errors(),
+                    409
+                );
+            }
+
+            throw $exception;
+        }
 
         return $this->successResponse($order, 'Khởi tạo đơn hàng thành công.', 201);
     }

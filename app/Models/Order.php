@@ -22,10 +22,12 @@ class Order extends Model
         'buyer_id',
         'total_amount',
         'status',
+        'snapshot_data',
     ];
 
     protected $casts = [
         'total_amount' => 'decimal:0',
+        'snapshot_data' => 'array',
     ];
 
     public function buyer(): BelongsTo

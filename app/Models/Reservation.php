@@ -47,4 +47,9 @@ class Reservation extends Model
     {
         return $this->expires_at->isPast();
     }
+
+    public function scopeExpired(Builder $query): Builder
+    {
+        return $query->where('status', 'ACTIVE')->where('expires_at', '<=', now());
+    }
 }

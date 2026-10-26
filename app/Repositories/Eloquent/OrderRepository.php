@@ -12,6 +12,7 @@ use App\Models\Reservation;
 use App\Repositories\Contracts\OrderRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class OrderRepository implements OrderRepositoryInterface
 {
@@ -37,17 +38,76 @@ class OrderRepository implements OrderRepositoryInterface
 
     public function reserveListing(string $listingId, string $buyerId, int $minutes = 10): Reservation
     {
-        return Reservation::create([
-            'listing_id' => $listingId,
-            'buyer_id' => $buyerId,
-            'expires_at' => now()->addMinutes($minutes),
-            'status' => 'ACTIVE',
-        ]);
+        return DB::transaction(function () use ($listingId, $buyerId, $minutes) {
+            $this->releaseExpiredReservations();
+            $listing = Listing::query()->whereKey($listingId)->lockForUpdate()->firstOrFail();
+            $existing = Reservation::query()->where('listing_id', $listingId)
+                ->where('status', 'ACTIVE')
+                ->where('expires_at', '>', now())
+                ->lockForUpdate()
+                ->first();
+
+            if ($listing->status !== 'ACTIVE' || ($existing && $existing->buyer_id !== $buyerId)) {
+                throw ValidationException::withMessages([
+                    'reservation' => ['Thiết bị này đã được người khác giữ chỗ hoặc đặt mua'],
+                ]);
+            }
+
+            $listing->update(['status' => 'RESERVED']);
+
+            return $existing ?: Reservation::create([
+                'listing_id' => $listingId,
+                'buyer_id' => $buyerId,
+                'expires_at' => now()->addMinutes($minutes),
+                'status' => 'ACTIVE',
+            ]);
+        });
     }
 
     public function createOrder(string $buyerId, array $listingIds, float $totalAmount): Order
     {
         return DB::transaction(function () use ($buyerId, $listingIds, $totalAmount) {
+            $this->releaseExpiredReservations();
+            $lockedListings = collect($listingIds)->mapWithKeys(function (string $listingId) use ($buyerId) {
+                $listing = Listing::with([
+                    'deviceUnit.productModel.specifications',
+                    'deviceUnit.identifiers',
+                    'deviceUnit.passport',
+                    'passportVersion',
+                ])->whereKey($listingId)->lockForUpdate()->firstOrFail();
+
+                $reservation = Reservation::query()
+                    ->where('listing_id', $listingId)
+                    ->where('status', 'ACTIVE')
+                    ->where('expires_at', '>', now())
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($listing->status !== 'ACTIVE' && ! ($reservation && $reservation->buyer_id === $buyerId)) {
+                    throw ValidationException::withMessages([
+                        'reservation' => ['Thiết bị này đã được người khác giữ chỗ hoặc đặt mua'],
+                    ]);
+                }
+
+                if ($reservation && $reservation->buyer_id !== $buyerId) {
+                    throw ValidationException::withMessages([
+                        'reservation' => ['Thiết bị này đã được người khác giữ chỗ hoặc đặt mua'],
+                    ]);
+                }
+
+                if (! $reservation) {
+                    Reservation::create([
+                        'listing_id' => $listingId,
+                        'buyer_id' => $buyerId,
+                        'expires_at' => now()->addMinutes(10),
+                        'status' => 'ACTIVE',
+                    ]);
+                }
+
+                return [$listingId => $listing];
+            });
+
+            $snapshots = [];
             $order = Order::create([
                 'buyer_id' => $buyerId,
                 'total_amount' => $totalAmount,
@@ -55,18 +115,28 @@ class OrderRepository implements OrderRepositoryInterface
             ]);
 
             foreach ($listingIds as $listingId) {
-                $listing = Listing::findOrFail($listingId);
+                $listing = $lockedListings->get($listingId);
+                $snapshot = $this->buildOrderSnapshot($listing);
+                $snapshots[] = $snapshot;
 
                 OrderItem::create([
                     'order_id' => $order->order_id,
                     'listing_id' => $listing->listing_id,
                     'price_at_purchase' => $listing->price,
                     'passport_version_id' => $listing->passport_version_id,
+                    'product_name' => $snapshot['product_name'],
+                    'device_passport_code' => $snapshot['device_passport_code'],
+                    'unit_price' => $snapshot['unit_price'],
+                    'serial_number' => $snapshot['serial_number'],
+                    'grade' => $snapshot['grade'],
+                    'specs_snapshot' => $snapshot['specs_snapshot'],
                 ]);
 
                 // Update listing status
                 $listing->update(['status' => 'RESERVED']);
             }
+
+            $order->update(['snapshot_data' => $snapshots]);
 
             // Create initial payment record
             Payment::create([
@@ -77,6 +147,40 @@ class OrderRepository implements OrderRepositoryInterface
 
             return $order->load(['items.listing', 'payments']);
         });
+    }
+
+    public function releaseExpiredReservations(): void
+    {
+        $expired = Reservation::query()->expired()->get();
+        foreach ($expired as $reservation) {
+            $reservation->update(['status' => 'EXPIRED']);
+            Listing::whereKey($reservation->listing_id)
+                ->where('status', 'RESERVED')
+                ->update(['status' => 'ACTIVE']);
+        }
+    }
+
+    private function buildOrderSnapshot(Listing $listing): array
+    {
+        $passportData = $listing->passportVersion?->snapshot_data ?? [];
+        $identifier = $listing->deviceUnit?->identifiers?->first();
+        $specifications = $listing->deviceUnit?->productModel?->specifications
+            ?->map(fn ($specification) => $specification->only([
+                'ram_gb', 'storage_gb', 'color',
+            ]))->values()->all() ?? [];
+
+        return [
+            'unit_price' => $listing->price,
+            'product_name' => $listing->title ?: $listing->deviceUnit?->productModel?->model_name,
+            'device_passport_code' => $passportData['device_passport_code']
+                ?? $passportData['passport_code']
+                ?? $listing->deviceUnit?->passport?->passport_id,
+            'serial_number' => $identifier?->serial_number,
+            'grade' => $passportData['grade'] ?? $passportData['grade_code'] ?? null,
+            'specs_snapshot' => $passportData['specs']
+                ?? $passportData['specifications']
+                ?? $specifications,
+        ];
     }
 
     public function getUserOrders(string $buyerId): Collection
