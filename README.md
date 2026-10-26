@@ -216,6 +216,8 @@ Tất cả tài khoản kiểm thử mặc định sử dụng mật khẩu: `12
 - `POST /api/admin/product-models` : Thêm mới Product Model theo Brand và Category.
 - `GET  /api/admin/orders` : Danh sách toàn bộ đơn hàng trên sàn.
 - `GET  /api/admin/roles` : Danh sách vai trò trong hệ thống.
+- `GET  /api/admin/payouts` : Danh sách các khoản giải ngân thu mua máy cũ.
+- `POST /api/admin/payouts/{id}/approve` : Duyệt chi tiền (`PAID_OUT`) -> Tự động sinh `DeviceUnit` vào kho (`IN_STOCK`), cấp số Serial/IMEI, tạo Device Passport và mở vòng đời thiết bị.
 
 ### C. Inspector Routes (`/api/inspector/*` - *Middleware: auth:sanctum + role:INSPECTOR*)
 - `GET  /api/inspector/queue` : Hàng chờ các yêu cầu thu mua máy cũ cần kiểm định.
@@ -226,7 +228,7 @@ Tất cả tài khoản kiểm thử mặc định sử dụng mật khẩu: `12
 - `POST /api/inspector/device-passports/snapshot` : Sinh phiên bản mới của Device Passport.
 - `GET  /api/inspector/grading-policies` : Xem tiêu chuẩn phân hạng máy.
 
-### D. Buyer Routes (`/api/buyer/*` - *Middleware: auth:sanctum + role:BUYER*)
+### D. Buyer & Marketplace Routes (`/api/buyer/*` - *Middleware: auth:sanctum + role:BUYER*)
 - `GET  /api/buyer/listings` : Xem danh sách máy đang bán trên marketplace.
 - `GET  /api/buyer/listings/{id}` : Xem chi tiết máy kèm dữ liệu Device Passport minh bạch.
 - `GET  /api/buyer/cart` : Xem giỏ hàng cá nhân.
@@ -235,7 +237,11 @@ Tất cả tài khoản kiểm thử mặc định sử dụng mật khẩu: `12
 - `POST /api/buyer/listings/{id}/reserve` : Giữ chỗ độc quyền máy trong **10 phút** để tiến hành thanh toán.
 - `POST /api/buyer/checkout` : Chốt mua máy, sinh đơn hàng và bản ghi thanh toán.
 - `GET  /api/buyer/orders` : Lịch sử mua hàng của người dùng.
-- `POST /api/buyer/trade-in` : Tạo yêu cầu thu mua máy cũ (kèm giá sơ bộ và hình ảnh/video bằng chứng).
+
+### E. C2B Trade-in Workflow Routes (`/api/v1/trade-in/*` - *Middleware: auth:sanctum + role:BUYER*)
+- `POST /api/v1/trade-in/submit` : Khai báo thiết bị -> Tự động tính giá sơ bộ (Preliminary Valuation) -> Tạo bản ghi Trade-in request (status: `SUBMITTED`).
+- `POST /api/v1/trade-in/{id}/respond` : Khách hàng chấp nhận (`ACCEPT`) hoặc từ chối (`REJECT`) Giá cuối cùng (`Final Valuation`) trong vòng 48 giờ.
+- `GET  /api/v1/trade-in/{id}` : Lấy chi tiết tiến trình kiểm định và báo giá yêu cầu thu mua.
 
 ---
 
@@ -287,5 +293,47 @@ Chạy tiêu chí nghiệm thu R05:
 php artisan test --filter=R05ConcurrencyAndOrderHistoryTest
 ```
 
-## 9. Bản Quyền & Giấy Phép
+---
+
+## 9. C2B Trade-in Workflow - Quy Trình Thu Mua & Nhập Kho Máy Cũ
+
+Quy trình thu mua khép kín bao gồm 4 giai đoạn cốt lõi:
+
+1. **Khách hàng khai báo (Customer Declaration):**
+   - Khách hàng gửi yêu cầu qua `POST /api/v1/trade-in/submit` kèm model, tình trạng tự đánh giá (`declared_condition`), dung lượng lưu trữ (`storage_gb`) và hình ảnh/video bằng chứng.
+   - Hệ thống tự động kích hoạt thuật toán tính toán định giá sơ bộ (`preliminary_price`), sinh bản ghi `trade_in_requests` với trạng thái `SUBMITTED`.
+
+2. **Kỹ thuật viên kiểm định (Inspector Diagnostic & Valuation):**
+   - Kỹ thuật viên nhận máy từ hàng chờ `GET /api/inspector/queue`.
+   - Bắt đầu kiểm định qua `POST /api/inspector/inspections/start` (`INSPECTING`).
+   - Nhập checklist chẩn đoán phần cứng 360° (màn hình, pin, camera, cảm ứng...) qua `POST /api/inspector/inspections/{id}/tests`.
+   - Chấm điểm phân hạng Grade (A/B/C) theo tiêu chuẩn qua `POST /api/inspector/inspections/{id}/grade`.
+   - Phát hành báo giá chính thức Final Valuation qua `POST /api/inspector/inspections/{id}/valuation` (hiệu lực chính xác 48 giờ).
+
+3. **Khách hàng phản hồi (Customer Response):**
+   - Khách hàng phản hồi báo giá qua `POST /api/v1/trade-in/{id}/respond`.
+   - Nếu quá 48 giờ, hệ thống từ chối phản hồi và chuyển trạng thái thành `EXPIRED`.
+   - Nếu khách hàng chọn `ACCEPT`: Ghi nhận `QuoteDecision`, tạo bản ghi mua bán `Acquisition` (`ACQUIRED`), tạo bản ghi giải ngân `Payout` (`PENDING`).
+   - Nếu khách hàng chọn `REJECT`: Chuyển trạng thái `REJECTED`, không sinh giải ngân.
+
+4. **Quản trị viên duyệt chi & Nhập kho (Admin Payout & Stock Onboarding):**
+   - Quản trị viên duyệt giải ngân qua `POST /api/admin/payouts/{id}/approve`.
+   - Payout chuyển sang `PAID_OUT`, Acquisition hoàn tất `COMPLETED`.
+   - Hệ thống **tự động sinh mới thực thể `DeviceUnit`** vào kho (`IN_STOCK`), cấp định danh `DeviceIdentifier` (Serial Number, IMEI), mở vòng đời thiết bị `LifecycleCycle` (`IN_STOCK`), tạo `CustodyRecord` (Kho/Warehouse) và cấp phát `DevicePassport` kèm `PassportVersion` snapshot.
+
+Chạy tiêu chí nghiệm thu toàn bộ hành trình C2B Trade-in:
+
+```bash
+php artisan test --filter=C2BTradeInWorkflowTest
+```
+
+Chạy toàn bộ test suite của hệ thống:
+
+```bash
+php artisan test
+```
+
+---
+
+## 10. Bản Quyền & Giấy Phép
 Dự án được xây dựng và phát triển dưới giấy phép mã nguồn mở [MIT License](LICENSE).

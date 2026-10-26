@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BuyerController;
 use App\Http\Controllers\Api\InspectorController;
+use App\Http\Controllers\Api\TradeInController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -37,6 +38,8 @@ Route::prefix('admin')
         Route::post('/product-models', [AdminController::class, 'createProductModel']);
         Route::get('/orders', [AdminController::class, 'orders']);
         Route::get('/roles', [AdminController::class, 'roles']);
+        Route::get('/payouts', [AdminController::class, 'payouts']);
+        Route::post('/payouts/{payoutId}/approve', [AdminController::class, 'approvePayout']);
     });
 
 // ==========================================
@@ -69,4 +72,24 @@ Route::prefix('buyer')
         Route::post('/checkout', [BuyerController::class, 'checkout']);
         Route::get('/orders', [BuyerController::class, 'orders']);
         Route::post('/trade-in', [BuyerController::class, 'submitTradeIn']);
+        Route::post('/trade-in/{id}/respond', [BuyerController::class, 'respondTradeIn']);
+    });
+
+// ==========================================
+// 5. C2B TRADE-IN WORKFLOW (/api/v1/trade-in/*)
+// ==========================================
+Route::prefix('v1/trade-in')
+    ->middleware(['auth:sanctum', 'role:BUYER'])
+    ->group(function () {
+        Route::post('/submit', [TradeInController::class, 'submit']);
+        Route::post('/{id}/respond', [TradeInController::class, 'respond']);
+        Route::get('/{id}', [TradeInController::class, 'show']);
+    });
+
+Route::prefix('trade-in')
+    ->middleware(['auth:sanctum', 'role:BUYER'])
+    ->group(function () {
+        Route::post('/submit', [TradeInController::class, 'submit']);
+        Route::post('/{id}/respond', [TradeInController::class, 'respond']);
+        Route::get('/{id}', [TradeInController::class, 'show']);
     });

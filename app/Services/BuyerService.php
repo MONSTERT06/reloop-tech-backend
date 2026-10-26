@@ -9,6 +9,7 @@ use App\Models\Reservation;
 use App\Models\TradeInRequest;
 use App\Repositories\Contracts\CatalogRepositoryInterface;
 use App\Repositories\Contracts\OrderRepositoryInterface;
+use App\Repositories\Contracts\TradeInRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\ValidationException;
 
@@ -16,7 +17,8 @@ class BuyerService
 {
     public function __construct(
         protected CatalogRepositoryInterface $catalogRepository,
-        protected OrderRepositoryInterface $orderRepository
+        protected OrderRepositoryInterface $orderRepository,
+        protected TradeInRepositoryInterface $tradeInRepository
     ) {}
 
     public function getMarketplaceListings(): Collection
@@ -91,22 +93,25 @@ class BuyerService
 
     public function createTradeInRequest(string $userId, array $data): TradeInRequest
     {
-        $request = TradeInRequest::create([
-            'user_id' => $userId,
-            'model_id' => $data['model_id'],
-            'status' => 'SUBMITTED',
-            'preliminary_price' => $data['preliminary_price'] ?? 0,
-        ]);
+        return $this->tradeInRepository->createTradeInRequest($userId, $data);
+    }
 
-        if (! empty($data['evidences']) && is_array($data['evidences'])) {
-            foreach ($data['evidences'] as $evidence) {
-                $request->evidences()->create([
-                    'media_url' => $evidence['media_url'],
-                    'evidence_type' => $evidence['evidence_type'] ?? 'PHOTO',
-                ]);
-            }
+    public function respondToTradeIn(string $userId, string $identifier, string $decision): array
+    {
+        return $this->tradeInRepository->respondToValuation($identifier, $decision, $userId);
+    }
+
+    public function getTradeInDetail(string $userId, string $requestId): TradeInRequest
+    {
+        $tradeIn = $this->tradeInRepository->findRequestById($requestId);
+        if (! $tradeIn) {
+            throw ValidationException::withMessages(['trade_in' => ['Không tìm thấy yêu cầu thu mua.']]);
         }
 
-        return $request->load('evidences');
+        if ($tradeIn->user_id !== $userId) {
+            throw ValidationException::withMessages(['auth' => ['Bạn không có quyền truy cập yêu cầu này.']]);
+        }
+
+        return $tradeIn;
     }
 }

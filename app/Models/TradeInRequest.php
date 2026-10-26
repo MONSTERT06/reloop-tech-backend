@@ -53,4 +53,9 @@ class TradeInRequest extends Model
     {
         return $this->hasOne(Inspection::class, 'request_id', 'request_id')->latestOfMany();
     }
+
+    public function valuations()
+    {
+        return $this->hasManyThrough(Valuation::class, Inspection::class, 'request_id', 'inspection_id', 'request_id', 'inspection_id');
+    }
 }

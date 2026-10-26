@@ -90,4 +90,31 @@ class AdminController extends Controller
 
         return $this->successResponse($roles, 'Lấy danh sách vai trò hệ thống thành công.');
     }
+
+    /**
+     * Get list of payouts.
+     * GET /api/admin/payouts
+     */
+    public function payouts(Request $request): JsonResponse
+    {
+        $payouts = $this->adminService->getPayouts($request->query('status'));
+
+        return $this->successResponse($payouts, 'Lấy danh sách giải ngân thu mua thành công.');
+    }
+
+    /**
+     * Approve trade-in payout and onboard device to inventory.
+     * POST /api/admin/payouts/{payoutId}/approve
+     */
+    public function approvePayout(Request $request, string $payoutId): JsonResponse
+    {
+        $data = $request->validate([
+            'serial_number' => 'nullable|string|max:100',
+            'imei' => 'nullable|string|max:100',
+        ]);
+
+        $result = $this->adminService->approvePayout($payoutId, $request->user()->user_id, $data);
+
+        return $this->successResponse($result, 'Duyệt chi tiền thu mua và nhập kho thiết bị thành công.');
+    }
 }

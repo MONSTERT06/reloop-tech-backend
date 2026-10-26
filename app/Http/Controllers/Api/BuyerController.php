@@ -153,4 +153,19 @@ class BuyerController extends Controller
 
         return $this->successResponse($tradeIn, 'Gửi yêu cầu thu mua máy cũ thành công.', 201);
     }
+
+    /**
+     * Respond to trade-in valuation.
+     * POST /api/buyer/trade-in/{id}/respond
+     */
+    public function respondTradeIn(Request $request, string $id): JsonResponse
+    {
+        $data = $request->validate([
+            'decision' => 'required|string|in:ACCEPT,REJECT,accept,reject',
+        ]);
+
+        $result = $this->buyerService->respondToTradeIn($request->user()->user_id, $id, strtoupper($data['decision']));
+
+        return $this->successResponse($result, 'Phản hồi báo giá thu mua thành công.');
+    }
 }

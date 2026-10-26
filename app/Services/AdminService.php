@@ -11,6 +11,7 @@ use App\Models\ProductModel;
 use App\Models\TradeInRequest;
 use App\Models\User;
 use App\Repositories\Contracts\OrderRepositoryInterface;
+use App\Repositories\Contracts\TradeInRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -18,7 +19,8 @@ class AdminService
 {
     public function __construct(
         protected UserRepositoryInterface $userRepository,
-        protected OrderRepositoryInterface $orderRepository
+        protected OrderRepositoryInterface $orderRepository,
+        protected TradeInRepositoryInterface $tradeInRepository
     ) {}
 
     /**
@@ -69,5 +71,21 @@ class AdminService
     public function getAllOrders(): Collection
     {
         return $this->orderRepository->getAllOrders();
+    }
+
+    /**
+     * Get platform payouts.
+     */
+    public function getPayouts(?string $status = null): Collection
+    {
+        return $this->tradeInRepository->getPayouts($status);
+    }
+
+    /**
+     * Approve payout, transfer funds to seller and onboard new DeviceUnit into stock.
+     */
+    public function approvePayout(string $payoutId, string $adminId, array $deviceData = []): array
+    {
+        return $this->tradeInRepository->approvePayout($payoutId, $adminId, $deviceData);
     }
 }
