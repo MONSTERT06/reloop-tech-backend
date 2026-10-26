@@ -136,6 +136,22 @@ class BuyerController extends Controller
     }
 
     /**
+     * Generate sandbox payment URL for an order.
+     * POST /api/buyer/orders/{id}/pay
+     */
+    public function payOrder(Request $request, string $id): JsonResponse
+    {
+        $data = $request->validate([
+            'provider' => 'nullable|string|in:MOMO,VNPAY,BANKING,momo,vnpay,banking',
+        ]);
+
+        $provider = strtoupper($data['provider'] ?? 'MOMO');
+        $result = $this->buyerService->payOrder($id, $request->user()->user_id, $provider);
+
+        return $this->successResponse($result, 'Khởi tạo giao dịch thanh toán thành công.', 201);
+    }
+
+    /**
      * Submit C2B device trade-in request.
      * POST /api/buyer/trade-in
      */

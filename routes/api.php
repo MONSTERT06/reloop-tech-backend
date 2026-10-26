@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BuyerController;
 use App\Http\Controllers\Api\InspectorController;
+use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\TradeInController;
 use Illuminate\Support\Facades\Route;
 
@@ -27,7 +28,13 @@ Route::prefix('auth')->group(function () {
 });
 
 // ==========================================
-// 2. ADMIN ROLE PROTECTED ROUTES (/api/admin/*)
+// 2. PAYMENT GATEWAY WEBHOOK (Public Callback)
+// ==========================================
+Route::post('/payment/callback', [PaymentController::class, 'callback']);
+Route::post('/v1/payment/callback', [PaymentController::class, 'callback']);
+
+// ==========================================
+// 3. ADMIN ROLE PROTECTED ROUTES (/api/admin/* & /api/v1/admin/*)
 // ==========================================
 Route::prefix('admin')
     ->middleware(['auth:sanctum', 'role:ADMIN'])
@@ -40,10 +47,20 @@ Route::prefix('admin')
         Route::get('/roles', [AdminController::class, 'roles']);
         Route::get('/payouts', [AdminController::class, 'payouts']);
         Route::post('/payouts/{payoutId}/approve', [AdminController::class, 'approvePayout']);
+        Route::post('/listings/publish', [AdminController::class, 'publishListing']);
+        Route::post('/listings/{deviceUnitId}/publish', [AdminController::class, 'publishListing']);
+    });
+
+Route::prefix('v1/admin')
+    ->middleware(['auth:sanctum', 'role:ADMIN'])
+    ->group(function () {
+        Route::post('/listings/publish', [AdminController::class, 'publishListing']);
+        Route::post('/listings/{deviceUnitId}/publish', [AdminController::class, 'publishListing']);
+        Route::post('/payouts/{payoutId}/approve', [AdminController::class, 'approvePayout']);
     });
 
 // ==========================================
-// 3. INSPECTOR ROLE PROTECTED ROUTES (/api/inspector/*)
+// 4. INSPECTOR ROLE PROTECTED ROUTES (/api/inspector/*)
 // ==========================================
 Route::prefix('inspector')
     ->middleware(['auth:sanctum', 'role:INSPECTOR'])
@@ -58,7 +75,7 @@ Route::prefix('inspector')
     });
 
 // ==========================================
-// 4. BUYER ROLE PROTECTED ROUTES (/api/buyer/*)
+// 5. BUYER ROLE PROTECTED ROUTES (/api/buyer/* & /api/v1/buyer/*)
 // ==========================================
 Route::prefix('buyer')
     ->middleware(['auth:sanctum', 'role:BUYER'])
@@ -71,12 +88,20 @@ Route::prefix('buyer')
         Route::post('/listings/{listingId}/reserve', [BuyerController::class, 'reserve']);
         Route::post('/checkout', [BuyerController::class, 'checkout']);
         Route::get('/orders', [BuyerController::class, 'orders']);
+        Route::post('/orders/{id}/pay', [BuyerController::class, 'payOrder']);
         Route::post('/trade-in', [BuyerController::class, 'submitTradeIn']);
         Route::post('/trade-in/{id}/respond', [BuyerController::class, 'respondTradeIn']);
     });
 
+Route::prefix('v1/buyer')
+    ->middleware(['auth:sanctum', 'role:BUYER'])
+    ->group(function () {
+        Route::post('/orders/{id}/pay', [PaymentController::class, 'createPaymentUrl']);
+        Route::post('/checkout', [BuyerController::class, 'checkout']);
+    });
+
 // ==========================================
-// 5. C2B TRADE-IN WORKFLOW (/api/v1/trade-in/*)
+// 6. C2B TRADE-IN WORKFLOW (/api/v1/trade-in/*)
 // ==========================================
 Route::prefix('v1/trade-in')
     ->middleware(['auth:sanctum', 'role:BUYER'])

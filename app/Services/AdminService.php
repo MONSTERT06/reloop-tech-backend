@@ -88,4 +88,12 @@ class AdminService
     {
         return $this->tradeInRepository->approvePayout($payoutId, $adminId, $deviceData);
     }
+
+    /**
+     * Publish an IN_STOCK device unit to the B2C marketplace.
+     */
+    public function publishListing(string $deviceUnitId, array $data = []): Listing
+    {
+        return $this->orderRepository->publishDeviceUnit($deviceUnitId, $data);
+    }
 }

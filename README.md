@@ -209,7 +209,7 @@ Tất cả tài khoản kiểm thử mặc định sử dụng mật khẩu: `12
 - `POST /api/auth/logout` : Đăng xuất & thu hồi Token hiện tại (*Yêu cầu Auth*).
 - `GET  /api/auth/profile` : Lấy thông tin tài khoản đang đăng nhập (*Yêu cầu Auth*).
 
-### B. Admin Routes (`/api/admin/*` - *Middleware: auth:sanctum + role:ADMIN*)
+### B. Admin Routes (`/api/admin/*` & `/api/v1/admin/*` - *Middleware: auth:sanctum + role:ADMIN*)
 - `GET  /api/admin/dashboard` : Thống kê tổng quan sàn (users, devices, listings, orders, trade-ins, revenue).
 - `GET  /api/admin/users` : Danh sách tất cả người dùng và vai trò liên kết.
 - `POST /api/admin/users/assign-role` : Gán vai trò cho người dùng cụ thể.
@@ -218,6 +218,7 @@ Tất cả tài khoản kiểm thử mặc định sử dụng mật khẩu: `12
 - `GET  /api/admin/roles` : Danh sách vai trò trong hệ thống.
 - `GET  /api/admin/payouts` : Danh sách các khoản giải ngân thu mua máy cũ.
 - `POST /api/admin/payouts/{id}/approve` : Duyệt chi tiền (`PAID_OUT`) -> Tự động sinh `DeviceUnit` vào kho (`IN_STOCK`), cấp số Serial/IMEI, tạo Device Passport và mở vòng đời thiết bị.
+- `POST /api/v1/admin/listings/publish` (hoặc `POST /api/admin/listings/{id}/publish`) : Kiểm tra thiết bị `IN_STOCK`, chuyển đổi trạng thái `Listing` sang `ACTIVE`, sẵn sàng hiển thị trên sàn B2C.
 
 ### C. Inspector Routes (`/api/inspector/*` - *Middleware: auth:sanctum + role:INSPECTOR*)
 - `GET  /api/inspector/queue` : Hàng chờ các yêu cầu thu mua máy cũ cần kiểm định.
@@ -228,20 +229,24 @@ Tất cả tài khoản kiểm thử mặc định sử dụng mật khẩu: `12
 - `POST /api/inspector/device-passports/snapshot` : Sinh phiên bản mới của Device Passport.
 - `GET  /api/inspector/grading-policies` : Xem tiêu chuẩn phân hạng máy.
 
-### D. Buyer & Marketplace Routes (`/api/buyer/*` - *Middleware: auth:sanctum + role:BUYER*)
+### D. Buyer & Marketplace Routes (`/api/buyer/*` & `/api/v1/buyer/*` - *Middleware: auth:sanctum + role:BUYER*)
 - `GET  /api/buyer/listings` : Xem danh sách máy đang bán trên marketplace.
 - `GET  /api/buyer/listings/{id}` : Xem chi tiết máy kèm dữ liệu Device Passport minh bạch.
 - `GET  /api/buyer/cart` : Xem giỏ hàng cá nhân.
 - `POST /api/buyer/cart/add` : Thêm máy vào giỏ hàng.
 - `POST /api/buyer/cart/remove` : Xóa máy khỏi giỏ hàng.
 - `POST /api/buyer/listings/{id}/reserve` : Giữ chỗ độc quyền máy trong **10 phút** để tiến hành thanh toán.
-- `POST /api/buyer/checkout` : Chốt mua máy, sinh đơn hàng và bản ghi thanh toán.
+- `POST /api/buyer/checkout` (hoặc `/api/v1/buyer/checkout`) : Chốt mua máy, sinh đơn hàng và bản ghi thanh toán.
 - `GET  /api/buyer/orders` : Lịch sử mua hàng của người dùng.
+- `POST /api/v1/buyer/orders/{id}/pay` (hoặc `/api/buyer/orders/{id}/pay`) : Sinh URL/QR thanh toán Sandbox (MoMo / VNPay / Banking Simulation) cho đơn hàng đang giữ chỗ.
 
 ### E. C2B Trade-in Workflow Routes (`/api/v1/trade-in/*` - *Middleware: auth:sanctum + role:BUYER*)
 - `POST /api/v1/trade-in/submit` : Khai báo thiết bị -> Tự động tính giá sơ bộ (Preliminary Valuation) -> Tạo bản ghi Trade-in request (status: `SUBMITTED`).
 - `POST /api/v1/trade-in/{id}/respond` : Khách hàng chấp nhận (`ACCEPT`) hoặc từ chối (`REJECT`) Giá cuối cùng (`Final Valuation`) trong vòng 48 giờ.
 - `GET  /api/v1/trade-in/{id}` : Lấy chi tiết tiến trình kiểm định và báo giá yêu cầu thu mua.
+
+### F. Payment Gateway Webhook (`POST /api/v1/payment/callback` & `/api/payment/callback`)
+- Nhận kết quả thanh toán từ cổng thanh toán đối tác với cơ chế chống thanh toán trùng lặp (Idempotency Key) và tự động chuyển Quỹ đối soát hoàn tiền (`REFUND_PENDING`) nếu thanh toán quá hạn giữ chỗ.
 
 ---
 
@@ -327,7 +332,37 @@ Chạy tiêu chí nghiệm thu toàn bộ hành trình C2B Trade-in:
 php artisan test --filter=C2BTradeInWorkflowTest
 ```
 
-Chạy toàn bộ test suite của hệ thống:
+---
+
+## 10. Giai Đoạn 3: B2C Checkout & Tích Hợp Thanh Toán Sandbox Kèm Xử Lý Ngoại Lệ
+
+Giai đoạn 3 hiện thực hóa chu trình mua sắm máy tuần hoàn từ kho đã kiểm định và xử lý các tình huống phức tạp trong thanh toán:
+
+1. **Duyệt đăng bán thiết bị từ kho thu mua (`publishListing`):**
+   - Quản trị viên/Kỹ thuật viên duyệt thiết bị đạt chuẩn `IN_STOCK` (đã qua thẩm định và cấp Passport) lên sàn Marketplace.
+   - Endpoint: `POST /api/v1/admin/listings/publish`
+   - Thiết bị chuyển trạng thái kho sang `AVAILABLE`, tạo/cập nhật `Listing` sang `ACTIVE`.
+
+2. **Khởi tạo thanh toán Sandbox:**
+   - Người mua tạo đơn qua `POST /api/buyer/checkout` (giữ chỗ thiết bị độc quyền 10 phút).
+   - Gọi `POST /api/v1/buyer/orders/{id}/pay` để sinh liên kết thanh toán (`payment_url`) và mã QR (`qr_code`) giả lập Sandbox (hỗ trợ MoMo, VNPay, Banking Simulation).
+   - Tự động sinh `PaymentTransaction` với mã `TXN-...`.
+
+3. **Xử lý 2 tình huống ngoại lệ bắt buộc:**
+   - **a) Thanh toán lặp (Duplicate Callback):**
+     Áp dụng cơ chế **Idempotency Key** độc nhất. Khi nhận callback lặp cho đơn hàng đã `PAID` hoặc transaction đã `SUCCESS`, hệ thống trả về HTTP 200 OK ngay lập tức với cờ `is_duplicate: true`, không cập nhật lại trạng thái và không nhân đôi giao dịch.
+   - **b) Thanh toán muộn (Late Payment / Overdue Reservation Conflict):**
+     Nếu webhook thanh toán thành công gửi đến sau khi thời gian giữ chỗ 10 phút đã hết hạn VÀ thiết bị đã được giải phóng về sàn hoặc đã được người khác đặt mua:
+     - Hệ thống **bảo toàn tính bất biến**: Giữ nguyên trạng thái `EXPIRED` của đơn cũ, không ghi đè thành `PAID` và không chuyển quyền sở hữu máy.
+     - Tự động ghi nhận giao dịch vào **Quỹ đối soát hoàn tiền (`REFUND_PENDING`)**, gắn lý do `LATE_PAYMENT_DEVICE_RELEASED` vào `payment_callbacks` để kế toán/CSKH xử lý hoàn tiền minh bạch cho khách.
+
+Chạy tiêu chí nghiệm thu Giai đoạn 3 (B2C & Payment Edge Cases):
+
+```bash
+php artisan test --filter=B2COrderAndPaymentEdgeCasesTest
+```
+
+Chạy toàn bộ bộ test tự động của nền tảng ReLoop Tech:
 
 ```bash
 php artisan test
@@ -335,5 +370,5 @@ php artisan test
 
 ---
 
-## 10. Bản Quyền & Giấy Phép
+## 11. Bản Quyền & Giấy Phép
 Dự án được xây dựng và phát triển dưới giấy phép mã nguồn mở [MIT License](LICENSE).

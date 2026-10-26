@@ -117,4 +117,32 @@ class AdminController extends Controller
 
         return $this->successResponse($result, 'Duyệt chi tiền thu mua và nhập kho thiết bị thành công.');
     }
+
+    /**
+     * Publish an IN_STOCK device unit to the B2C marketplace.
+     * POST /api/admin/listings/publish
+     * POST /api/admin/listings/{deviceUnitId}/publish
+     */
+    public function publishListing(Request $request, ?string $deviceUnitId = null): JsonResponse
+    {
+        $targetId = $deviceUnitId ?? $request->input('device_unit_id');
+
+        if (! $targetId) {
+            return $this->errorResponse(
+                'Vui lòng cung cấp mã thiết bị (device_unit_id).',
+                ['device_unit_id' => ['Mã thiết bị là bắt buộc.']],
+                422
+            );
+        }
+
+        $data = $request->validate([
+            'device_unit_id' => 'nullable|uuid|exists:device_units,device_unit_id',
+            'title' => 'nullable|string|max:255',
+            'price' => 'nullable|numeric|min:0',
+        ]);
+
+        $listing = $this->adminService->publishListing($targetId, $data);
+
+        return $this->successResponse($listing, 'Duyệt đăng bán máy lên sàn B2C thành công.', 201);
+    }
 }

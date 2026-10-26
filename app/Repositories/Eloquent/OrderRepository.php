@@ -4,14 +4,18 @@ namespace App\Repositories\Eloquent;
 
 use App\Models\Cart;
 use App\Models\CartItem;
+use App\Models\DeviceUnit;
 use App\Models\Listing;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Payment;
+use App\Models\PaymentCallback;
+use App\Models\PaymentTransaction;
 use App\Models\Reservation;
 use App\Repositories\Contracts\OrderRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class OrderRepository implements OrderRepositoryInterface
@@ -193,8 +197,301 @@ class OrderRepository implements OrderRepositoryInterface
 
     public function getAllOrders(): Collection
     {
-        return Order::with(['buyer', 'items.listing.deviceUnit.productModel', 'payments'])
+        return Order::with(['buyer', 'items.listing.deviceUnit.productModel', 'payments.transactions'])
             ->latest()
             ->get();
+    }
+
+    public function findOrderById(string $orderId): ?Order
+    {
+        return Order::with(['items.listing.deviceUnit.productModel', 'payments.transactions.callbacks', 'buyer'])
+            ->find($orderId);
+    }
+
+    public function findTransactionByCode(string $code): ?PaymentTransaction
+    {
+        return PaymentTransaction::with(['payment.order.items.listing.deviceUnit', 'callbacks'])
+            ->where('transaction_code', $code)
+            ->orWhere('transaction_id', $code)
+            ->first();
+    }
+
+    public function publishDeviceUnit(string $deviceUnitId, array $data = []): Listing
+    {
+        return DB::transaction(function () use ($deviceUnitId, $data) {
+            $deviceUnit = DeviceUnit::with(['passport.versions', 'productModel'])->findOrFail($deviceUnitId);
+
+            if ($deviceUnit->physical_status !== 'IN_STOCK') {
+                throw ValidationException::withMessages([
+                    'device_unit' => ['Thiết bị không ở trạng thái sẵn sàng trong kho (IN_STOCK) để đăng bán.'],
+                ]);
+            }
+
+            if (! $deviceUnit->passport) {
+                throw ValidationException::withMessages([
+                    'passport' => ['Thiết bị chưa được cấp Device Passport.'],
+                ]);
+            }
+
+            $passportVersion = $deviceUnit->passport->versions()->latest('version_number')->first();
+            if (! $passportVersion) {
+                throw ValidationException::withMessages([
+                    'passport' => ['Device Passport chưa có phiên bản snapshot.'],
+                ]);
+            }
+
+            $title = $data['title'] ?? ($deviceUnit->productModel?->model_name ?? 'Smartphone');
+            $price = isset($data['price']) ? (float) $data['price'] : 12000000.0;
+
+            $listing = Listing::where('device_unit_id', $deviceUnit->device_unit_id)->first();
+            if ($listing) {
+                $listing->update([
+                    'passport_version_id' => $passportVersion->version_id,
+                    'title' => $title,
+                    'price' => $price,
+                    'status' => 'ACTIVE',
+                ]);
+            } else {
+                $listing = Listing::create([
+                    'device_unit_id' => $deviceUnit->device_unit_id,
+                    'passport_version_id' => $passportVersion->version_id,
+                    'title' => $title,
+                    'price' => $price,
+                    'status' => 'ACTIVE',
+                ]);
+            }
+
+            $deviceUnit->update(['physical_status' => 'AVAILABLE']);
+
+            return $listing->fresh(['deviceUnit.productModel', 'passportVersion']);
+        });
+    }
+
+    public function createPaymentTransaction(string $orderId, string $provider = 'MOMO'): array
+    {
+        return DB::transaction(function () use ($orderId, $provider) {
+            $this->releaseExpiredReservations();
+
+            $order = Order::with(['items.listing.deviceUnit', 'payments'])->findOrFail($orderId);
+
+            if ($order->status === 'PAID') {
+                throw ValidationException::withMessages([
+                    'order' => ['Đơn hàng này đã được thanh toán thành công trước đó.'],
+                ]);
+            }
+
+            if (in_array($order->status, ['EXPIRED', 'CANCELLED'], true)) {
+                throw ValidationException::withMessages([
+                    'order' => ['Đơn hàng đã hết hạn hoặc bị hủy, không thể tiếp tục thanh toán.'],
+                ]);
+            }
+
+            // Verify active reservations
+            $listingIds = $order->items->pluck('listing_id')->toArray();
+            $activeCount = Reservation::whereIn('listing_id', $listingIds)
+                ->where('buyer_id', $order->buyer_id)
+                ->where('status', 'ACTIVE')
+                ->where('expires_at', '>', now())
+                ->count();
+
+            if ($activeCount < count($listingIds)) {
+                $order->update(['status' => 'EXPIRED']);
+                throw ValidationException::withMessages([
+                    'order' => ['Thời gian giữ chỗ thiết bị (10 phút) đã hết hạn. Đơn hàng đã bị hủy.'],
+                ]);
+            }
+
+            $payment = Payment::firstOrCreate(
+                ['order_id' => $order->order_id],
+                ['total_amount' => $order->total_amount, 'status' => 'PENDING']
+            );
+
+            $txnCode = 'TXN-'.strtoupper(Str::random(12));
+            $transaction = PaymentTransaction::create([
+                'payment_id' => $payment->payment_id,
+                'transaction_code' => $txnCode,
+                'provider' => strtoupper($provider),
+                'amount' => $order->total_amount,
+                'status' => 'PENDING',
+            ]);
+
+            $paymentUrl = "https://sandbox.reloop.vn/payment/checkout?txn={$txnCode}&amount={$order->total_amount}&order_id={$order->order_id}";
+            $qrCode = "RELOOP_PAY|{$txnCode}|{$order->total_amount}|".strtoupper($provider);
+
+            return [
+                'order_id' => $order->order_id,
+                'payment_id' => $payment->payment_id,
+                'transaction_id' => $transaction->transaction_id,
+                'transaction_code' => $txnCode,
+                'provider' => strtoupper($provider),
+                'amount' => (float) $order->total_amount,
+                'payment_url' => $paymentUrl,
+                'qr_code' => $qrCode,
+                'expires_at' => now()->addMinutes(10)->toIso8601String(),
+            ];
+        });
+    }
+
+    public function processPaymentCallback(array $payload): array
+    {
+        return DB::transaction(function () use ($payload) {
+            $txnIdentifier = $payload['transaction_code'] ?? $payload['transaction_id'] ?? null;
+            $idempotencyKey = $payload['idempotency_key'] ?? ($txnIdentifier ? ($txnIdentifier.':'.($payload['status'] ?? 'SUCCESS')) : null);
+
+            if (! $txnIdentifier && ! empty($payload['order_id'])) {
+                $payment = Payment::where('order_id', $payload['order_id'])->first();
+                $transaction = $payment?->transactions()->latest()->first();
+                $txnIdentifier = $transaction?->transaction_code;
+            }
+
+            $transaction = PaymentTransaction::with(['payment.order.items.listing.deviceUnit'])
+                ->where('transaction_code', $txnIdentifier)
+                ->orWhere('transaction_id', $txnIdentifier)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $transaction) {
+                throw ValidationException::withMessages([
+                    'transaction' => ['Không tìm thấy thông tin giao dịch thanh toán.'],
+                ]);
+            }
+
+            $payment = $transaction->payment;
+            $order = $payment->order;
+
+            // 1. DUPLICATE CALLBACK (Idempotency Key Check)
+            $existingCallback = PaymentCallback::where('idempotency_key', $idempotencyKey)->first();
+
+            if ($existingCallback || $order->status === 'PAID' || $transaction->status === 'SUCCESS') {
+                return [
+                    'is_duplicate' => true,
+                    'idempotency_key' => $idempotencyKey,
+                    'order_id' => $order->order_id,
+                    'order_status' => $order->status,
+                    'payment_status' => $payment->status,
+                    'message' => 'Giao dịch đã được xử lý trước đó (Idempotent Callback).',
+                ];
+            }
+
+            $callbackStatus = strtoupper((string) ($payload['status'] ?? 'SUCCESS'));
+
+            if ($callbackStatus !== 'SUCCESS' && $callbackStatus !== 'PAID') {
+                PaymentCallback::create([
+                    'transaction_id' => $transaction->transaction_id,
+                    'idempotency_key' => $idempotencyKey,
+                    'payload' => $payload,
+                    'processed_at' => now(),
+                    'status' => 'FAILED',
+                ]);
+                $transaction->update(['status' => 'FAILED']);
+                $payment->update(['status' => 'FAILED']);
+
+                return [
+                    'is_duplicate' => false,
+                    'order_id' => $order->order_id,
+                    'order_status' => $order->status,
+                    'payment_status' => 'FAILED',
+                    'message' => 'Giao dịch thanh toán thất bại từ cổng thanh toán.',
+                ];
+            }
+
+            // 2. LATE PAYMENT (Overdue Reservation / Device Conflict)
+            $isConflict = false;
+
+            if (in_array($order->status, ['EXPIRED', 'CANCELLED'], true)) {
+                $isConflict = true;
+            }
+
+            foreach ($order->items as $item) {
+                $listing = Listing::whereKey($item->listing_id)->lockForUpdate()->first();
+                $reservation = Reservation::where('listing_id', $item->listing_id)
+                    ->where('buyer_id', $order->buyer_id)
+                    ->where('status', 'ACTIVE')
+                    ->where('expires_at', '>', now())
+                    ->first();
+
+                if (! $reservation || $listing->status === 'SOLD') {
+                    $isConflict = true;
+                    break;
+                }
+
+                $anotherBuyerReservation = Reservation::where('listing_id', $item->listing_id)
+                    ->where('buyer_id', '!=', $order->buyer_id)
+                    ->where('status', 'ACTIVE')
+                    ->where('expires_at', '>', now())
+                    ->exists();
+
+                if ($anotherBuyerReservation || $listing->status === 'ACTIVE') {
+                    $isConflict = true;
+                    break;
+                }
+            }
+
+            if ($isConflict) {
+                if ($order->status === 'PENDING_PAYMENT') {
+                    $order->update(['status' => 'EXPIRED']);
+                }
+
+                $transaction->update(['status' => 'REFUND_PENDING']);
+                $payment->update(['status' => 'REFUND_PENDING']);
+
+                PaymentCallback::create([
+                    'transaction_id' => $transaction->transaction_id,
+                    'idempotency_key' => $idempotencyKey,
+                    'payload' => array_merge($payload, [
+                        'edge_case' => 'LATE_PAYMENT_OVERDUE_RESERVATION',
+                        'refund_reason' => 'Đơn hàng thanh toán quá hạn 10 phút, thiết bị đã được thu hồi hoặc bán cho khách khác.',
+                    ]),
+                    'processed_at' => now(),
+                    'status' => 'REFUND_PENDING',
+                ]);
+
+                return [
+                    'is_duplicate' => false,
+                    'action' => 'REFUND_PENDING',
+                    'reason' => 'LATE_PAYMENT_DEVICE_RELEASED',
+                    'order_id' => $order->order_id,
+                    'order_status' => $order->status,
+                    'payment_status' => 'REFUND_PENDING',
+                    'message' => 'Thanh toán quá hạn giữ chỗ thiết bị. Đã chuyển vào quỹ đối soát hoàn tiền (REFUND_PENDING).',
+                ];
+            }
+
+            // 3. SUCCESSFUL NORMAL PAYMENT
+            PaymentCallback::create([
+                'transaction_id' => $transaction->transaction_id,
+                'idempotency_key' => $idempotencyKey,
+                'payload' => $payload,
+                'processed_at' => now(),
+                'status' => 'PROCESSED',
+            ]);
+
+            $transaction->update(['status' => 'SUCCESS']);
+            $payment->update(['status' => 'PAID']);
+            $order->update(['status' => 'PAID']);
+
+            foreach ($order->items as $item) {
+                $listing = Listing::with('deviceUnit')->find($item->listing_id);
+                if ($listing) {
+                    $listing->update(['status' => 'SOLD']);
+                    $listing->deviceUnit?->update([
+                        'physical_status' => 'SOLD',
+                        'ownership_status' => 'CUSTOMER',
+                    ]);
+                }
+
+                Reservation::where('listing_id', $item->listing_id)
+                    ->where('buyer_id', $order->buyer_id)
+                    ->update(['status' => 'COMPLETED']);
+            }
+
+            return [
+                'is_duplicate' => false,
+                'order_id' => $order->order_id,
+                'order_status' => 'PAID',
+                'payment_status' => 'PAID',
+                'message' => 'Thanh toán đơn hàng thành công.',
+            ];
+        });
     }
 }

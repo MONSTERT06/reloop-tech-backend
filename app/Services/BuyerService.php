@@ -91,6 +91,19 @@ class BuyerService
         return $this->orderRepository->getUserOrders($userId);
     }
 
+    public function payOrder(string $orderId, string $userId, string $provider = 'MOMO'): array
+    {
+        $order = $this->orderRepository->findOrderById($orderId);
+        if (! $order) {
+            throw ValidationException::withMessages(['order' => ['Không tìm thấy thông tin đơn hàng.']]);
+        }
+        if ($order->buyer_id !== $userId) {
+            throw ValidationException::withMessages(['auth' => ['Bạn không có quyền thực hiện thanh toán cho đơn hàng này.']]);
+        }
+
+        return $this->orderRepository->createPaymentTransaction($orderId, $provider);
+    }
+
     public function createTradeInRequest(string $userId, array $data): TradeInRequest
     {
         return $this->tradeInRepository->createTradeInRequest($userId, $data);
