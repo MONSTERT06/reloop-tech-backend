@@ -7,6 +7,8 @@ use App\Models\DeviceUnit;
 use App\Models\Inspection;
 use App\Models\PassportVersion;
 use App\Models\TradeInRequest;
+use App\Models\GradingPolicy;
+use Illuminate\Validation\ValidationException;
 use App\Repositories\Contracts\TradeInRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +61,13 @@ class InspectorService
      */
     public function assessGrade(string $inspectionId, int $policyId, string $gradeCode): void
     {
+        $policy = GradingPolicy::findOrFail($policyId);
+        if ($policy->grade_code !== $gradeCode || ! array_key_exists($gradeCode, GradingPolicy::definitions())) {
+            throw ValidationException::withMessages([
+                'grade_code' => ['Mã phân hạng không khớp với policy đã chọn.'],
+            ]);
+        }
+
         $this->tradeInRepository->recordGradeAssessment($inspectionId, $policyId, $gradeCode);
     }
 
@@ -84,6 +93,9 @@ class InspectorService
     public function createPassportSnapshot(string $deviceUnitId, array $snapshotData): PassportVersion
     {
         return DB::transaction(function () use ($deviceUnitId, $snapshotData) {
+            $gradeCode = $snapshotData['grade_code'] ?? $snapshotData['grade'] ?? null;
+            $snapshotData = array_merge($snapshotData, GradingPolicy::detailsFor($gradeCode));
+
             $passport = DevicePassport::firstOrCreate(
                 ['device_unit_id' => $deviceUnitId],
                 ['current_version' => 1, 'status' => 'VERIFIED']

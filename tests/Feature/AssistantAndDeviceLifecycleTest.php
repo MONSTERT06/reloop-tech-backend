@@ -44,7 +44,9 @@ class AssistantAndDeviceLifecycleTest extends TestCase
             ->assertJsonPath('data.grounded', true)
             ->assertJsonPath('data.data_available.battery_test', true)
             ->assertJsonPath('data.data_available.component_history', true)
-            ->assertJsonPath('data.sources.passport_version', 1);
+            ->assertJsonPath('data.sources.passport_version', 1)
+            ->assertJsonPath('data.grade_code', 'GRADE_A')
+            ->assertJsonPath('data.grade_label_vn', '98% Trầy nhẹ');
         $this->assertStringContainsString('85%', $response->json('data.answer'));
         $this->assertStringContainsString('Màn hình', $response->json('data.answer'));
     }

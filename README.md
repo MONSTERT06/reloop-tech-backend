@@ -370,7 +370,22 @@ php artisan test
 
 ---
 
-## 11. R22 - Passport Assistant & Device Second Life Cycle
+## 11. Vietnamese Market Grading Scale
+
+The grading policy uses dual labels for international and Vietnamese buyers:
+
+| Code | International label | Vietnamese label |
+|---|---|---|
+| `GRADE_A_PLUS` | 99% / Like New Plus | 99% Like New |
+| `GRADE_A` | 98% / Excellent | 98% Trầy nhẹ |
+| `GRADE_B` | 95% / Bargain | 95% Cấn nhẹ |
+| `GRADE_C` | 88% / As-Is | 88% Xước nhiều |
+
+Passport and assistant responses expose `grade_code`, `grade_label_vn`, and
+`grade_label_international`. The grading policy endpoint also returns both
+labels and the normalized market criteria.
+
+## 12. R22 - Passport Assistant & Device Second Life Cycle
 
 ### Passport Assistant
 
@@ -411,5 +426,5 @@ DeviceUnit và serial/IMEI được giữ nguyên. Cycle cũ chuyển `COMPLETED
 custody records cũ được ẩn danh, PassportVersion cũ chuyển `FROZEN`, và hệ
 thống tạo cycle cùng PassportVersion mới với `cycle_number = 2`.
 
-## 12. Bản Quyền & Giấy Phép
+## 13. Bản Quyền & Giấy Phép
 Dự án được xây dựng và phát triển dưới giấy phép mã nguồn mở [MIT License](LICENSE).

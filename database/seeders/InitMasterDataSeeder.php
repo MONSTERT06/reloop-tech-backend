@@ -136,6 +136,13 @@ class InitMasterDataSeeder extends Seeder
         );
 
         // 7. Sample Grading Policies
+        foreach (['GRADE_A', 'GRADE_B', 'GRADE_A_PLUS', 'GRADE_C'] as $gradeCode) {
+            $definition = GradingPolicy::definitions()[$gradeCode];
+            GradingPolicy::updateOrCreate(
+                ['grade_code' => $gradeCode],
+                $definition
+            );
+        }
         GradingPolicy::updateOrCreate(
             ['grade_code' => 'GRADE_A'],
             ['criteria' => 'Máy đẹp 99%, thân máy và màn hình không vết trầy, linh kiện zin 100%, pin > 85%']

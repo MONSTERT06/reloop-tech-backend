@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\GradingPolicy;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -16,6 +17,7 @@ class PassportVersion extends Model
     protected $primaryKey = 'version_id';
     protected $keyType = 'string';
     public $incrementing = false;
+    protected $appends = ['grade_code', 'grade_label_vn'];
 
     protected $fillable = [
         'passport_id',
@@ -45,5 +47,15 @@ class PassportVersion extends Model
     public function orderItems(): HasMany
     {
         return $this->hasMany(OrderItem::class, 'passport_version_id', 'version_id');
+    }
+
+    public function getGradeCodeAttribute(): ?string
+    {
+        return $this->snapshot_data['grade_code'] ?? $this->snapshot_data['grade'] ?? null;
+    }
+
+    public function getGradeLabelVnAttribute(): ?string
+    {
+        return GradingPolicy::detailsFor($this->grade_code)['grade_label_vn'];
     }
 }

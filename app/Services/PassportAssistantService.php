@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\DevicePassport;
 use App\Models\Inspection;
+use App\Models\GradingPolicy;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
@@ -47,10 +48,16 @@ class PassportAssistantService
             || str_contains(strtolower($test->component_name), 'part')
             || str_contains(strtolower($test->note ?? ''), 'thay'));
         $grades = $inspections->flatMap->gradeAssessments;
+        $gradeCode = $grades->pluck('grade_code')->filter()->unique()->last()
+            ?? ($snapshot['grade_code'] ?? $snapshot['grade'] ?? null);
+        $gradeDetails = GradingPolicy::detailsFor($gradeCode);
 
         return [
             'answer' => $this->composeAnswer($question, $battery, $parts, $grades, $snapshot),
             'grounded' => true,
+            'grade_code' => $gradeDetails['grade_code'],
+            'grade_label_vn' => $gradeDetails['grade_label_vn'],
+            'grade_label_international' => $gradeDetails['grade_label_international'],
             'data_available' => [
                 'battery_test' => (bool) $battery,
                 'component_history' => $parts->isNotEmpty(),
@@ -88,7 +95,11 @@ class PassportAssistantService
 
         if (str_contains($question, 'grade') || str_contains($question, 'hạng') || str_contains($question, 'phân loại')) {
             $answers[] = $grades->isNotEmpty()
-                ? 'Phân hạng: '.$grades->map(fn ($grade) => $grade->grade_code)->unique()->implode(', ')
+                ? 'Phân hạng: '.$grades->map(function ($grade) {
+                    $details = GradingPolicy::detailsFor($grade->grade_code);
+
+                    return $details['grade_code'].' ('.$details['grade_label_vn'].')';
+                })->unique()->implode(', ')
                 : 'Hồ sơ chưa có kết quả phân hạng được duyệt.';
         }
 
