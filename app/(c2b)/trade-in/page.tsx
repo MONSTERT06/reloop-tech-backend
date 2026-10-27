@@ -33,7 +33,7 @@ import {
 // (Tham chiếu: App\Services\ValuationService & TradeInQuestionnaireRequest)
 // ==========================================
 
-export const COSMETIC_CONDITIONS = [
+const COSMETIC_CONDITIONS = [
   {
     value: "LIKE_NEW_99",
     grade: "99% Like New",
@@ -68,7 +68,7 @@ export const COSMETIC_CONDITIONS = [
   },
 ] as const;
 
-export const SCREEN_CONDITIONS = [
+const SCREEN_CONDITIONS = [
   {
     value: "ORIGINAL_INTACT",
     title: "Màn hình Zin nguyên bản",
@@ -86,7 +86,7 @@ export const SCREEN_CONDITIONS = [
   },
 ] as const;
 
-export const BATTERY_CONDITIONS = [
+const BATTERY_CONDITIONS = [
   {
     value: "HEALTH_ABOVE_85",
     title: "Pin Zin tốt (Dung lượng trên 85%)",
@@ -104,7 +104,7 @@ export const BATTERY_CONDITIONS = [
   },
 ] as const;
 
-export const ACCESSORY_CONDITIONS = [
+const ACCESSORY_CONDITIONS = [
   {
     value: "FULL_BOX",
     title: "Full Box đầy đủ phụ kiện",

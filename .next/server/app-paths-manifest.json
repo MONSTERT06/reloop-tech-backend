@@ -1,4 +1,3 @@
 {
-  "/(c2b)/trade-in/page": "app/(c2b)/trade-in/page.js",
-  "/(b2c)/page": "app/(b2c)/page.js"
+  "/(b2c)/products/[id]/page": "app/(b2c)/products/[id]/page.js"
 }
