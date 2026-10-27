@@ -426,5 +426,192 @@ DeviceUnit và serial/IMEI được giữ nguyên. Cycle cũ chuyển `COMPLETED
 custody records cũ được ẩn danh, PassportVersion cũ chuyển `FROZEN`, và hệ
 thống tạo cycle cùng PassportVersion mới với `cycle_number = 2`.
 
-## 13. Bản Quyền & Giấy Phép
+---
+
+## 13. Khai Báo Trắc Nghiệm 3 Bước Chuẩn KEH & Instant Valuation Engine
+
+Quy trình thẩm định sơ bộ thiết bị cũ (C2B Trade-in) được xây dựng theo benchmark **KEH.com** với trắc nghiệm 3 bước:
+
+### 1. Bộ Danh Mục Trắc Nghiệm Chuẩn:
+- **Bước 1 (Ngoại hình - Cosmetic Condition):**
+  - `LIKE_NEW_99`: 99% / Like New (Vỏ đẹp không trầy xước, zin nguyên bản). Hệ số: 100%.
+  - `MINOR_SCRATCH_98`: 98% / Trầy dăm nhẹ (Xước góc rất nhỏ, tổng thể đẹp). Hệ số: 90%.
+  - `HEAVY_SCRATCH_95`: 95% / Trầy xước nhiều (Có vết xước rõ hoặc cấn viền nhẹ). Hệ số: 80%.
+  - `DENTED_88`: 88% / Cấn móp sâu (Vỏ xước nhiều hoặc móp cạnh). Hệ số: 65%.
+- **Bước 2 (Màn hình & Linh kiện):**
+  - Màn hình (`screen_status`): `ORIGINAL_INTACT` (Zin 100%), `SCRATCHED` (Trầy xước 93%), `REPLACED` (Đã thay màn 80%).
+  - Pin (`battery_status`): `HEALTH_ABOVE_85` (Pin zin tốt 100%), `HEALTH_BELOW_85` (Chai pin 92%), `REPLACED` (Pin thay mới 95%).
+- **Bước 3 (Phụ kiện đi kèm - Accessories):**
+  - `FULL_BOX`: Fullbox trùng IMEI (+300.000 đ).
+  - `CABLE_ONLY`: Chỉ có cáp sạc (0 đ).
+  - `NO_ACCESSORY`: Máy trần (-200.000 đ).
+
+### 2. Endpoints Báo Giá Tức Thì & Tiếp Nhận:
+- **Tính giá sơ bộ tức thì (Preview không lưu DB):**
+  ```http
+  POST /api/v1/trade-in/estimate
+  Authorization: Bearer <buyer-token>
+  Content-Type: application/json
+
+  {
+    "model_id": 1,
+    "cosmetic_condition": "LIKE_NEW_99",
+    "screen_status": "ORIGINAL_INTACT",
+    "battery_status": "HEALTH_ABOVE_85",
+    "accessories": "FULL_BOX",
+    "storage_gb": 256
+  }
+  ```
+- **Gửi đơn thu mua máy cũ (Lưu DB & Khởi tạo Vận đơn):**
+  ```http
+  POST /api/v1/trade-in/submit
+  Authorization: Bearer <buyer-token>
+  Content-Type: application/json
+
+  {
+    "model_id": 1,
+    "cosmetic_condition": "LIKE_NEW_99",
+    "screen_status": "ORIGINAL_INTACT",
+    "battery_status": "HEALTH_ABOVE_85",
+    "accessories": "FULL_BOX",
+    "storage_gb": 256,
+    "delivery_method": "DOOR_TO_DOOR_PICKUP",
+    "pickup_address": "123 Đường Lê Lợi, Bến Nghé, Quận 1, TP.HCM",
+    "pickup_contact_name": "Nguyễn Văn Khách Hàng",
+    "pickup_contact_phone": "0909123456"
+  }
+  ```
+
+---
+
+## 14. Logistics & Shopee Reverse Logistics (Hoàn Hàng Ngược C2B)
+
+### 1. Phương Thức Vận Chuyển:
+- `DOOR_TO_DOOR_PICKUP`: Shipper ReLoop đến tận nhà lấy máy.
+- `DROP_OFF`: Khách hàng tự gửi máy tại điểm giao dịch bưu cục ReLoop Drop-off Point.
+- Tự động sinh mã vận đơn `tracking_code` (dạng `RLT-SP-XXXXXX`) ngay khi tiếp nhận đơn.
+
+### 2. Lộ Trình Vận Chuyển Real-Time (Tracking Timeline):
+```
+[PICKUP_SCHEDULED] -> [IN_TRANSIT] -> [WAREHOUSE_RECEIVED] -> [IN_INSPECTION] -> [FINAL_QUOTE_PENDING]
+```
+- Tra cứu lộ trình: `GET /api/v1/trade-in/{id}/tracking` hoặc `GET /api/v1/logistics/tracking/{trackingCode}`.
+
+### 3. Shopee Reverse Logistics (Khi Khách Hàng Bấm REJECT Báo Giá):
+Khi khách hàng gửi `POST /api/v1/trade-in/{id}/respond` với `decision = "REJECT"`:
+1. `CustodyRecord` tự động chuyển trạng thái `RETURN_PENDING`.
+2. Tạo đơn trả hàng ngược `ReverseShipment` với mã vận đơn `RLT-REV-XXXXXX` qua hãng vận chuyển `Shopee Xpress / ReLoop Logistics`.
+3. Điểm giao trả tự động trích xuất từ địa chỉ lấy hàng ban đầu của khách hàng.
+4. Ghi nhận `rejection_reason` và ghi vết kiểm toán minh bạch (`audit_note`) trong `QuoteDecision` và `ReverseShipment`.
+
+---
+
+## 15. Chuẩn Hóa API Response Cho Giao Diện Next.js
+
+Hệ thống tối ưu hóa 100% dữ liệu JSON cho các màn hình Frontend Next.js:
+
+### 1. B2C Cart & Checkout (Sticky Bottom Bar & 10-Minute Timer):
+Endpoint `GET /api/buyer/cart` trả về:
+```json
+{
+  "success": true,
+  "data": {
+    "cart_id": "...",
+    "expires_at": "2026-10-27T12:20:00.000000Z",
+    "sticky_bottom_bar": {
+      "item_count": 1,
+      "total_price": 24500000,
+      "formatted_total_price": "24.500.000 đ",
+      "can_checkout": true,
+      "expires_at": "2026-10-27T12:20:00.000000Z",
+      "reservation_countdown_seconds": 600,
+      "has_active_reservation": true
+    },
+    "items": [...]
+  }
+}
+```
+
+### 2. Trang Chi Tiết Sản Phẩm B2C (Tab Device Passport Checklist & % Badge):
+Endpoint `GET /api/buyer/listings/{id}` trả về:
+```json
+{
+  "success": true,
+  "data": {
+    "listing_id": "...",
+    "price": 24500000,
+    "grade_code": "GRADE_A_PLUS",
+    "grade_label_vn": "99% Like New",
+    "device_passport_tab": {
+      "grade_badge": {
+        "grade_code": "GRADE_A_PLUS",
+        "grade_label_vn": "99% Like New",
+        "grade_label_international": "99% / Like New Plus",
+        "badge_text": "99% Like New"
+      },
+      "checklist": [
+        { "component_name": "Pin", "status": "PASS", "is_original": true, "note": "Pin Zin 98%" },
+        { "component_name": "Màn hình", "status": "PASS", "is_original": true, "note": "Màn hình Zin nguyên bản" },
+        { "component_name": "Camera", "status": "PASS", "is_original": true, "note": "Lấy nét nhanh" }
+      ],
+      "passport_code": "PASS-XXXXXXXX",
+      "verified_at": "..."
+    }
+  }
+}
+```
+
+### 3. Trang Quản Lý Đơn Trade-In C2B (Shopee Vertical Timeline):
+Endpoint `GET /api/v1/trade-in/{id}` trả về mảng `tracking_timeline`:
+```json
+{
+  "success": true,
+  "data": {
+    "request_id": "...",
+    "tracking_code": "RLT-SP-ABC123",
+    "delivery_method": "DOOR_TO_DOOR_PICKUP",
+    "logistics_status": "PICKUP_SCHEDULED",
+    "tracking_timeline": [
+      {
+        "status": "PICKUP_SCHEDULED",
+        "title": "Đã lên lịch lấy hàng",
+        "description": "Shipper ReLoop đã lên lịch đến tận nơi nhận máy...",
+        "location": "Trung tâm xử lý ReLoop Hub",
+        "event_time": "2026-10-27T12:00:00.000000Z"
+      }
+    ]
+  }
+}
+```
+
+---
+
+## 16. Kiểm Thử Hệ Thống (Automated Test Verification)
+
+Hệ thống sở hữu bộ test suite tự động 31 bài kiểm thử Feature & Unit:
+
+```bash
+php artisan test
+```
+
+### Kết Quả Kiểm Thử (100% Pass):
+```text
+   PASS  Tests\Unit\ExampleTest
+   PASS  Tests\Feature\AssistantAndDeviceLifecycleTest (2 tests)
+   PASS  Tests\Feature\B2COrderAndPaymentEdgeCasesTest (4 tests)
+   PASS  Tests\Feature\C2BLogisticsAndReverseShipmentTest (2 tests)
+   PASS  Tests\Feature\C2BTradeInWorkflowTest (6 tests)
+   PASS  Tests\Feature\ExampleTest (1 test)
+   PASS  Tests\Feature\FrontendResponseStandardizationTest (3 tests)
+   PASS  Tests\Feature\KEHTradeInQuestionnaireTest (4 tests)
+   PASS  Tests\Feature\R05ConcurrencyAndOrderHistoryTest (3 tests)
+   PASS  Tests\Feature\ReLoopTechAuthAndRoleTest (5 tests)
+
+  Tests:    31 passed (274 assertions)
+  Duration: 2.40s
+```
+
+---
+
+## 17. Bản Quyền & Giấy Phép
 Dự án được xây dựng và phát triển dưới giấy phép mã nguồn mở [MIT License](LICENSE).

@@ -45,6 +45,23 @@ class TradeInRequest extends Model
         'quote_expires_at' => 'datetime',
     ];
 
+    protected $appends = [
+        'tracking_timeline',
+    ];
+
+    public function getTrackingTimelineAttribute(): array
+    {
+        return $this->trackings->map(function ($event) {
+            return [
+                'status' => $event->status,
+                'title' => $event->title,
+                'description' => $event->description,
+                'location' => $event->location,
+                'event_time' => $event->event_time?->toIso8601String(),
+            ];
+        })->values()->all();
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id', 'user_id');
