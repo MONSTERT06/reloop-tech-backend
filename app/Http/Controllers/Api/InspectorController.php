@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\GradingPolicy;
+use App\Services\DeviceLifecycleService;
 use App\Services\InspectorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -11,8 +12,22 @@ use Illuminate\Http\Request;
 class InspectorController extends Controller
 {
     public function __construct(
-        protected InspectorService $inspectorService
+        protected InspectorService $inspectorService,
+        protected DeviceLifecycleService $deviceLifecycleService
     ) {}
+
+    public function startSecondLife(Request $request, string $deviceUnitId): JsonResponse
+    {
+        $data = $request->validate([
+            'snapshot_data' => 'nullable|array',
+        ]);
+
+        return $this->successResponse(
+            $this->deviceLifecycleService->startSecondLife($deviceUnitId, $data['snapshot_data'] ?? []),
+            'Đã khởi tạo vòng đời thứ hai và ẩn danh lịch sử chủ sở hữu.',
+            201
+        );
+    }
 
     /**
      * Get pending trade-in inspection queue.

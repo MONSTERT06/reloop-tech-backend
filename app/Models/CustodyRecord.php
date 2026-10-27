@@ -20,6 +20,11 @@ class CustodyRecord extends Model
         'device_unit_id',
         'holder_type',
         'holder_id',
+        'anonymized_at',
+    ];
+
+    protected $casts = [
+        'anonymized_at' => 'datetime',
     ];
 
     public function deviceUnit(): BelongsTo

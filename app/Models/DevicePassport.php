@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class DevicePassport extends Model
 {
@@ -35,5 +36,12 @@ class DevicePassport extends Model
     public function versions(): HasMany
     {
         return $this->hasMany(PassportVersion::class, 'passport_id', 'passport_id');
+    }
+
+    public function currentVersion(): HasOne
+    {
+        return $this->hasOne(PassportVersion::class, 'passport_id', 'passport_id')
+            ->where('status', 'ACTIVE')
+            ->latestOfMany('version_number');
     }
 }

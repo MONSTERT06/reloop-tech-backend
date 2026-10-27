@@ -370,5 +370,46 @@ php artisan test
 
 ---
 
-## 11. Bản Quyền & Giấy Phép
+## 11. R22 - Passport Assistant & Device Second Life Cycle
+
+### Passport Assistant
+
+API assistant đọc dữ liệu realtime từ Device Passport, PassportVersion,
+Inspection, TestResult và GradeAssessment. Assistant chỉ trả lời trên dữ liệu
+đã được kiểm định; nếu hồ sơ thiếu thông tin, hệ thống nêu rõ là chưa có dữ
+liệu thay vì tự suy đoán:
+
+```http
+POST /api/v1/assistant/chat-passport
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "device_passport_id": "<passport-uuid>",
+  "question": "Máy này pin còn bao nhiêu và đã thay linh kiện gì chưa?"
+}
+```
+
+### Second Life Cycle
+
+Inspector có thể khởi tạo vòng đời thứ hai bằng:
+
+```http
+POST /api/inspector/device-units/{deviceUnitId}/second-life
+Authorization: Bearer <inspector-token>
+Content-Type: application/json
+
+{
+  "snapshot_data": {
+    "grade": "GRADE_B",
+    "origin": "SECOND_TRADE_IN"
+  }
+}
+```
+
+DeviceUnit và serial/IMEI được giữ nguyên. Cycle cũ chuyển `COMPLETED`,
+custody records cũ được ẩn danh, PassportVersion cũ chuyển `FROZEN`, và hệ
+thống tạo cycle cùng PassportVersion mới với `cycle_number = 2`.
+
+## 12. Bản Quyền & Giấy Phép
 Dự án được xây dựng và phát triển dưới giấy phép mã nguồn mở [MIT License](LICENSE).

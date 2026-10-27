@@ -19,13 +19,17 @@ class PassportVersion extends Model
 
     protected $fillable = [
         'passport_id',
+        'lifecycle_cycle_id',
         'version_number',
         'snapshot_data',
+        'status',
+        'frozen_at',
     ];
 
     protected $casts = [
         'version_number' => 'integer',
         'snapshot_data' => 'array',
+        'frozen_at' => 'datetime',
     ];
 
     public function passport(): BelongsTo

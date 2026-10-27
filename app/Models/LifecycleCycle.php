@@ -20,10 +20,13 @@ class LifecycleCycle extends Model
         'device_unit_id',
         'cycle_number',
         'current_stage',
+        'status',
+        'snapshot_data',
     ];
 
     protected $casts = [
         'cycle_number' => 'integer',
+        'snapshot_data' => 'array',
     ];
 
     public function deviceUnit(): BelongsTo

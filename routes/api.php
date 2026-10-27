@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\BuyerController;
 use App\Http\Controllers\Api\InspectorController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\TradeInController;
+use App\Http\Controllers\Api\AssistantController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -72,7 +73,13 @@ Route::prefix('inspector')
         Route::post('/inspections/{inspectionId}/valuation', [InspectorController::class, 'issueValuation']);
         Route::post('/device-passports/snapshot', [InspectorController::class, 'createPassportSnapshot']);
         Route::get('/grading-policies', [InspectorController::class, 'gradingPolicies']);
+        Route::post('/device-units/{deviceUnitId}/second-life', [InspectorController::class, 'startSecondLife']);
     });
+
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/assistant/chat-passport', [AssistantController::class, 'chatPassport']);
+    Route::post('/v1/assistant/chat-passport', [AssistantController::class, 'chatPassport']);
+});
 
 // ==========================================
 // 5. BUYER ROLE PROTECTED ROUTES (/api/buyer/* & /api/v1/buyer/*)
