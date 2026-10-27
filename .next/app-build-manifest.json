@@ -40,6 +40,11 @@
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
       "static/chunks/app/(b2c)/checkout/page.js"
+    ],
+    "/orders/tracking/[code]/page": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/orders/tracking/[code]/page.js"
     ]
   }
 }
