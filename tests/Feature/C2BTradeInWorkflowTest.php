@@ -424,4 +424,57 @@ class C2BTradeInWorkflowTest extends TestCase
         $this->assertSame(0, Acquisition::where('valuation_id', $valuationId)->count());
         $this->assertSame(0, Payout::count());
     }
+
+    public function test_customer_submits_trade_in_with_keh_three_step_questionnaire(): void
+    {
+        $token = $this->authenticate('buyer@reloop.vn');
+        $model = ProductModel::firstOrFail();
+
+        $response = $this->withAuth($token)
+            ->postJson('/api/v1/trade-in/submit', [
+                'model_id' => $model->model_id,
+                'cosmetic_condition' => 'LIKE_NEW_99',
+                'screen_status' => 'ORIGINAL_INTACT',
+                'battery_status' => 'HEALTH_ABOVE_85',
+                'accessories' => 'FULL_BOX',
+                'storage_gb' => 256,
+            ]);
+
+        $response->assertStatus(201)
+            ->assertJson([
+                'success' => true,
+                'message' => 'Gửi yêu cầu thu mua máy cũ thành công.',
+                'data' => [
+                    'status' => 'SUBMITTED',
+                    'cosmetic_condition' => 'LIKE_NEW_99',
+                    'screen_status' => 'ORIGINAL_INTACT',
+                    'battery_status' => 'HEALTH_ABOVE_85',
+                    'accessories' => 'FULL_BOX',
+                    'storage_gb' => 256,
+                ],
+            ]);
+
+        $this->assertGreaterThan(0, (float) $response->json('data.preliminary_price'));
+        $this->assertNotNull($response->json('data.quote_expires_at'));
+        $this->assertNotNull($response->json('data.summary_selections'));
+
+        // Check summary selections format
+        $summary = $response->json('data.summary_selections');
+        $this->assertSame('LIKE_NEW_99', $summary['cosmetic_condition']['code']);
+        $this->assertStringContainsString('99%', $summary['cosmetic_condition']['label']);
+        $this->assertSame('ORIGINAL_INTACT', $summary['screen_status']['code']);
+        $this->assertSame('HEALTH_ABOVE_85', $summary['battery_status']['code']);
+        $this->assertSame('FULL_BOX', $summary['accessories']['code']);
+
+        $requestId = $response->json('data.request_id');
+        $this->assertDatabaseHas('trade_in_requests', [
+            'request_id' => $requestId,
+            'status' => 'SUBMITTED',
+            'cosmetic_condition' => 'LIKE_NEW_99',
+            'screen_status' => 'ORIGINAL_INTACT',
+            'battery_status' => 'HEALTH_ABOVE_85',
+            'accessories' => 'FULL_BOX',
+            'storage_gb' => 256,
+        ]);
+    }
 }

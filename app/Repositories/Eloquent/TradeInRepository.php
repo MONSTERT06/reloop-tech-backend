@@ -20,6 +20,7 @@ use App\Models\TradeInRequest;
 use App\Models\User;
 use App\Models\Valuation;
 use App\Repositories\Contracts\TradeInRepositoryInterface;
+use App\Services\ValuationService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -27,6 +28,12 @@ use Illuminate\Validation\ValidationException;
 
 class TradeInRepository implements TradeInRepositoryInterface
 {
+    public function __construct(
+        protected ?ValuationService $valuationService = null
+    ) {
+        $this->valuationService = $valuationService ?? app(ValuationService::class);
+    }
+
     public function getPendingQueue(): Collection
     {
         return TradeInRequest::with(['user', 'productModel', 'evidences'])
@@ -67,68 +74,25 @@ class TradeInRepository implements TradeInRepositoryInterface
 
     public function calculatePreliminaryPrice(int $modelId, array $attributes = []): float
     {
-        if (! empty($attributes['preliminary_price']) && is_numeric($attributes['preliminary_price']) && (float) $attributes['preliminary_price'] > 0) {
-            return (float) $attributes['preliminary_price'];
-        }
-
-        $model = ProductModel::with(['brand', 'category'])->find($modelId);
-        if (! $model) {
-            return 5000000.0;
-        }
-
-        $basePrice = 8000000.0;
-        $brandName = strtolower($model->brand?->name ?? '');
-        $modelName = strtolower($model->model_name ?? '');
-
-        // Check active listings for market average
-        $avgListingPrice = Listing::whereHas('deviceUnit', function ($q) use ($modelId) {
-            $q->where('model_id', $modelId);
-        })->where('status', 'ACTIVE')->avg('price');
-
-        if ($avgListingPrice && $avgListingPrice > 0) {
-            $basePrice = (float) $avgListingPrice * 0.70;
-        } else {
-            if (str_contains($brandName, 'apple') || str_contains($modelName, 'iphone')) {
-                $basePrice = 12000000.0;
-            } elseif (str_contains($brandName, 'samsung') || str_contains($modelName, 'galaxy')) {
-                $basePrice = 10000000.0;
-            } elseif (str_contains($modelName, 'ipad') || str_contains($modelName, 'tablet')) {
-                $basePrice = 9000000.0;
-            } else {
-                $basePrice = 6500000.0;
-            }
-        }
-
-        $storage = (int) ($attributes['storage_gb'] ?? 128);
-        if ($storage >= 512) {
-            $basePrice += 2000000.0;
-        } elseif ($storage >= 256) {
-            $basePrice += 1000000.0;
-        }
-
-        $condition = strtoupper((string) ($attributes['declared_condition'] ?? $attributes['condition'] ?? 'GOOD'));
-        $multiplier = match ($condition) {
-            'LIKE_NEW', 'GRADE_A', 'EXCELLENT', 'NEW' => 1.0,
-            'GOOD', 'GRADE_B' => 0.85,
-            'FAIR', 'GRADE_C' => 0.70,
-            'POOR', 'GRADE_D' => 0.50,
-            default => 0.85,
-        };
-
-        $calculated = $basePrice * $multiplier;
-
-        return max(1000000.0, round($calculated / 50000.0) * 50000.0);
+        return $this->valuationService->calculatePreliminaryPrice($modelId, $attributes);
     }
 
     public function createTradeInRequest(string $userId, array $data): TradeInRequest
     {
-        $preliminaryPrice = $this->calculatePreliminaryPrice((int) $data['model_id'], $data);
+        $valuation = $this->valuationService->calculateInstantValuation((int) $data['model_id'], $data);
 
         $tradeIn = TradeInRequest::create([
             'user_id' => $userId,
             'model_id' => (int) $data['model_id'],
             'status' => 'SUBMITTED',
-            'preliminary_price' => $preliminaryPrice,
+            'preliminary_price' => $valuation['preliminary_price'],
+            'cosmetic_condition' => $data['cosmetic_condition'] ?? null,
+            'screen_status' => $data['screen_status'] ?? null,
+            'battery_status' => $data['battery_status'] ?? null,
+            'accessories' => $data['accessories'] ?? null,
+            'storage_gb' => isset($data['storage_gb']) ? (int) $data['storage_gb'] : null,
+            'summary_selections' => $valuation['summary_selections'],
+            'quote_expires_at' => $valuation['quote_expires_at'],
         ]);
 
         if (! empty($data['evidences']) && is_array($data['evidences'])) {

@@ -23,10 +23,20 @@ class TradeInRequest extends Model
         'model_id',
         'status',
         'preliminary_price',
+        'cosmetic_condition',
+        'screen_status',
+        'battery_status',
+        'accessories',
+        'storage_gb',
+        'summary_selections',
+        'quote_expires_at',
     ];
 
     protected $casts = [
         'preliminary_price' => 'decimal:0',
+        'storage_gb' => 'integer',
+        'summary_selections' => 'array',
+        'quote_expires_at' => 'datetime',
     ];
 
     public function user(): BelongsTo

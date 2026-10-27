@@ -159,6 +159,13 @@ class BuyerController extends Controller
     {
         $data = $request->validate([
             'model_id' => 'required|integer|exists:product_models,model_id',
+            'cosmetic_condition' => 'nullable|string|max:50',
+            'screen_status' => 'nullable|string|max:50',
+            'battery_status' => 'nullable|string|max:50',
+            'accessories' => 'nullable|string|max:50',
+            'storage_gb' => 'nullable|integer',
+            'declared_condition' => 'nullable|string|max:50',
+            'condition' => 'nullable|string|max:50',
             'preliminary_price' => 'nullable|numeric|min:0',
             'evidences' => 'nullable|array',
             'evidences.*.media_url' => 'required|string',

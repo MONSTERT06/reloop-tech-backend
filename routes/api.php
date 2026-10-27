@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\BuyerController;
 use App\Http\Controllers\Api\InspectorController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\TradeInController;
+use App\Http\Controllers\Api\TradeInRequestController;
 use App\Http\Controllers\Api\AssistantController;
 use Illuminate\Support\Facades\Route;
 
@@ -113,15 +114,17 @@ Route::prefix('v1/buyer')
 Route::prefix('v1/trade-in')
     ->middleware(['auth:sanctum', 'role:BUYER'])
     ->group(function () {
-        Route::post('/submit', [TradeInController::class, 'submit']);
-        Route::post('/{id}/respond', [TradeInController::class, 'respond']);
-        Route::get('/{id}', [TradeInController::class, 'show']);
+        Route::post('/estimate', [TradeInRequestController::class, 'estimate']);
+        Route::post('/submit', [TradeInRequestController::class, 'submit']);
+        Route::post('/{id}/respond', [TradeInRequestController::class, 'respond']);
+        Route::get('/{id}', [TradeInRequestController::class, 'show']);
     });
 
 Route::prefix('trade-in')
     ->middleware(['auth:sanctum', 'role:BUYER'])
     ->group(function () {
-        Route::post('/submit', [TradeInController::class, 'submit']);
-        Route::post('/{id}/respond', [TradeInController::class, 'respond']);
-        Route::get('/{id}', [TradeInController::class, 'show']);
+        Route::post('/estimate', [TradeInRequestController::class, 'estimate']);
+        Route::post('/submit', [TradeInRequestController::class, 'submit']);
+        Route::post('/{id}/respond', [TradeInRequestController::class, 'respond']);
+        Route::get('/{id}', [TradeInRequestController::class, 'show']);
     });
