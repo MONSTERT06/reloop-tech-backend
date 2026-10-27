@@ -35,6 +35,12 @@ class InspectorService
         $request = TradeInRequest::findOrFail($requestId);
         $request->update(['status' => 'INSPECTING']);
 
+        app(LogisticsService::class)->updateLogisticsStatus(
+            $request,
+            LogisticsService::STATUS_IN_INSPECTION,
+            'Kỹ thuật viên đã tiếp nhận máy và bắt đầu thẩm định chẩn đoán chi tiết.'
+        );
+
         return $this->tradeInRepository->createInspection([
             'request_id' => $requestId,
             'inspector_id' => $inspectorId,
@@ -82,6 +88,12 @@ class InspectorService
             $inspection = Inspection::findOrFail($inspectionId);
             $inspection->update(['status' => 'COMPLETED']);
             $inspection->tradeInRequest->update(['status' => 'VALUATED']);
+
+            app(LogisticsService::class)->updateLogisticsStatus(
+                $inspection->tradeInRequest,
+                LogisticsService::STATUS_FINAL_QUOTE_PENDING,
+                'Đã phát hành báo giá cuối cùng, chờ khách hàng xác nhận trong 48 giờ.'
+            );
 
             return $valuation;
         });

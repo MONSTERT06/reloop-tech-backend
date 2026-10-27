@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create('custody_records', function (Blueprint $table) {
             $table->uuid('custody_id')->primary();
-            $table->foreignUuid('device_unit_id')->constrained('device_units', 'device_unit_id')->cascadeOnDelete();
+            $table->foreignUuid('device_unit_id')->nullable()->constrained('device_units', 'device_unit_id')->cascadeOnDelete();
             $table->string('holder_type', 30);
             $table->uuid('holder_id');
             $table->timestamps();

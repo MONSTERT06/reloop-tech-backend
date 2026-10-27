@@ -68,6 +68,12 @@ class TradeInQuestionnaireRequest extends FormRequest
                 ]),
             ],
 
+            // Logistics & Vận đơn
+            'delivery_method' => 'nullable|string|in:DOOR_TO_DOOR_PICKUP,DROP_OFF',
+            'pickup_address' => 'nullable|string|max:500',
+            'pickup_contact_name' => 'nullable|string|max:100',
+            'pickup_contact_phone' => 'nullable|string|max:30',
+
             // Tùy chọn bổ sung & Tương thích ngược
             'storage_gb' => 'nullable|integer',
             'declared_condition' => 'nullable|string|max:50',

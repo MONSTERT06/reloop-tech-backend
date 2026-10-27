@@ -109,9 +109,9 @@ class BuyerService
         return $this->tradeInRepository->createTradeInRequest($userId, $data);
     }
 
-    public function respondToTradeIn(string $userId, string $identifier, string $decision): array
+    public function respondToTradeIn(string $userId, string $identifier, string $decision, ?string $reason = null): array
     {
-        return $this->tradeInRepository->respondToValuation($identifier, $decision, $userId);
+        return $this->tradeInRepository->respondToValuation($identifier, $decision, $userId, $reason);
     }
 
     public function getTradeInDetail(string $userId, string $requestId): TradeInRequest

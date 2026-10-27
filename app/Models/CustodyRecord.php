@@ -18,8 +18,10 @@ class CustodyRecord extends Model
 
     protected $fillable = [
         'device_unit_id',
+        'request_id',
         'holder_type',
         'holder_id',
+        'status',
         'anonymized_at',
     ];
 
@@ -30,5 +32,10 @@ class CustodyRecord extends Model
     public function deviceUnit(): BelongsTo
     {
         return $this->belongsTo(DeviceUnit::class, 'device_unit_id', 'device_unit_id');
+    }
+
+    public function tradeInRequest(): BelongsTo
+    {
+        return $this->belongsTo(TradeInRequest::class, 'request_id', 'request_id');
     }
 }

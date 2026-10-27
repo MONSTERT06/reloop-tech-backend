@@ -20,6 +20,7 @@ use App\Models\TradeInRequest;
 use App\Models\User;
 use App\Models\Valuation;
 use App\Repositories\Contracts\TradeInRepositoryInterface;
+use App\Services\LogisticsService;
 use App\Services\ValuationService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -29,9 +30,11 @@ use Illuminate\Validation\ValidationException;
 class TradeInRepository implements TradeInRepositoryInterface
 {
     public function __construct(
-        protected ?ValuationService $valuationService = null
+        protected ?ValuationService $valuationService = null,
+        protected ?LogisticsService $logisticsService = null
     ) {
         $this->valuationService = $valuationService ?? app(ValuationService::class);
+        $this->logisticsService = $logisticsService ?? app(LogisticsService::class);
     }
 
     public function getPendingQueue(): Collection
@@ -80,6 +83,11 @@ class TradeInRepository implements TradeInRepositoryInterface
     public function createTradeInRequest(string $userId, array $data): TradeInRequest
     {
         $valuation = $this->valuationService->calculateInstantValuation((int) $data['model_id'], $data);
+        $trackingCode = $data['tracking_code'] ?? $this->logisticsService->generateTrackingCode();
+        $deliveryMethod = $data['delivery_method'] ?? LogisticsService::DELIVERY_DOOR_TO_DOOR;
+        $pickupAddress = $data['pickup_address'] ?? null;
+        $pickupContactName = $data['pickup_contact_name'] ?? null;
+        $pickupContactPhone = $data['pickup_contact_phone'] ?? null;
 
         $tradeIn = TradeInRequest::create([
             'user_id' => $userId,
@@ -93,6 +101,12 @@ class TradeInRepository implements TradeInRepositoryInterface
             'storage_gb' => isset($data['storage_gb']) ? (int) $data['storage_gb'] : null,
             'summary_selections' => $valuation['summary_selections'],
             'quote_expires_at' => $valuation['quote_expires_at'],
+            'delivery_method' => $deliveryMethod,
+            'pickup_address' => $pickupAddress,
+            'pickup_contact_name' => $pickupContactName,
+            'pickup_contact_phone' => $pickupContactPhone,
+            'tracking_code' => $trackingCode,
+            'logistics_status' => LogisticsService::STATUS_PICKUP_SCHEDULED,
         ]);
 
         if (! empty($data['evidences']) && is_array($data['evidences'])) {
@@ -106,7 +120,25 @@ class TradeInRepository implements TradeInRepositoryInterface
             }
         }
 
-        return $tradeIn->load(['productModel.brand', 'productModel.category', 'evidences']);
+        // Tạo mốc lộ trình vận chuyển ban đầu
+        $this->logisticsService->recordTrackingEvent(
+            $tradeIn,
+            LogisticsService::STATUS_PICKUP_SCHEDULED,
+            LogisticsService::STATUS_METADATA[LogisticsService::STATUS_PICKUP_SCHEDULED]['title'],
+            $deliveryMethod === LogisticsService::DELIVERY_DOOR_TO_DOOR
+                ? 'Shipper ReLoop đã lên lịch đến tận nơi nhận máy tại: ' . ($pickupAddress ?? 'Địa chỉ khách hàng')
+                : 'Khách hàng đã chọn tự gửi máy tại điểm giao dịch bưu cục ReLoop Drop-off Point.'
+        );
+
+        // Khởi tạo CustodyRecord ở phía người dùng
+        CustodyRecord::create([
+            'request_id' => $tradeIn->request_id,
+            'holder_type' => 'CUSTOMER',
+            'holder_id' => $userId,
+            'status' => 'IN_CUSTODY',
+        ]);
+
+        return $tradeIn->load(['productModel.brand', 'productModel.category', 'evidences', 'trackings']);
     }
 
     public function createInspection(array $data): Inspection
@@ -138,13 +170,13 @@ class TradeInRepository implements TradeInRepositoryInterface
         ]);
     }
 
-    public function respondToValuation(string $identifier, string $decision, string $userId): array
+    public function respondToValuation(string $identifier, string $decision, string $userId, ?string $reason = null): array
     {
-        $valuation = Valuation::with(['inspection.tradeInRequest'])->find($identifier);
+        $valuation = Valuation::with(['inspection.tradeInRequest.user'])->find($identifier);
         if (! $valuation) {
             $valuation = Valuation::whereHas('inspection', function ($query) use ($identifier) {
                 $query->where('request_id', $identifier);
-            })->with(['inspection.tradeInRequest'])->latest()->first();
+            })->with(['inspection.tradeInRequest.user'])->latest()->first();
         }
 
         if (! $valuation) {
@@ -188,14 +220,14 @@ class TradeInRepository implements TradeInRepositoryInterface
             ]);
         }
 
-        return DB::transaction(function () use ($valuation, $tradeInRequest, $decisionUpper) {
-            QuoteDecision::create([
-                'valuation_id' => $valuation->valuation_id,
-                'user_decision' => $decisionUpper,
-                'decided_at' => now(),
-            ]);
-
+        return DB::transaction(function () use ($valuation, $tradeInRequest, $decisionUpper, $reason) {
             if ($decisionUpper === 'ACCEPT') {
+                QuoteDecision::create([
+                    'valuation_id' => $valuation->valuation_id,
+                    'user_decision' => 'ACCEPT',
+                    'decided_at' => now(),
+                ]);
+
                 $valuation->update(['status' => 'ACCEPTED']);
                 $tradeInRequest->update(['status' => 'ACCEPTED']);
 
@@ -220,14 +252,36 @@ class TradeInRepository implements TradeInRepositoryInterface
                 ];
             }
 
-            // REJECT
+            // REJECT: Kích hoạt luồng trả hàng ngược Shopee Reverse Logistics
+            $rejectionReason = $reason ?: 'Khách hàng không đồng ý mức giá định giá cuối cùng.';
+            $auditNote = sprintf(
+                'Khách hàng REJECT định giá %s. Tự động kích hoạt luồng trả hàng ngược Shopee Reverse Logistics. Thời gian: %s.',
+                $valuation->valuation_id,
+                now()->toIso8601String()
+            );
+
+            QuoteDecision::create([
+                'valuation_id' => $valuation->valuation_id,
+                'user_decision' => 'REJECT',
+                'rejection_reason' => $rejectionReason,
+                'audit_note' => $auditNote,
+                'decided_at' => now(),
+            ]);
+
             $valuation->update(['status' => 'REJECTED']);
             $tradeInRequest->update(['status' => 'REJECTED']);
+
+            $reverseShipment = $this->logisticsService->processReverseLogistics(
+                $tradeInRequest,
+                $valuation,
+                $rejectionReason
+            );
 
             return [
                 'decision' => $decisionUpper,
                 'valuation' => $valuation->fresh(),
                 'trade_in_request' => $tradeInRequest->fresh(),
+                'reverse_shipment' => $reverseShipment,
             ];
         });
     }

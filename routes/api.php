@@ -117,6 +117,8 @@ Route::prefix('v1/trade-in')
         Route::post('/estimate', [TradeInRequestController::class, 'estimate']);
         Route::post('/submit', [TradeInRequestController::class, 'submit']);
         Route::post('/{id}/respond', [TradeInRequestController::class, 'respond']);
+        Route::get('/{id}/tracking', [TradeInRequestController::class, 'tracking']);
+        Route::post('/{id}/logistics-status', [TradeInRequestController::class, 'updateLogisticsStatus']);
         Route::get('/{id}', [TradeInRequestController::class, 'show']);
     });
 
@@ -126,5 +128,10 @@ Route::prefix('trade-in')
         Route::post('/estimate', [TradeInRequestController::class, 'estimate']);
         Route::post('/submit', [TradeInRequestController::class, 'submit']);
         Route::post('/{id}/respond', [TradeInRequestController::class, 'respond']);
+        Route::get('/{id}/tracking', [TradeInRequestController::class, 'tracking']);
+        Route::post('/{id}/logistics-status', [TradeInRequestController::class, 'updateLogisticsStatus']);
         Route::get('/{id}', [TradeInRequestController::class, 'show']);
     });
+
+Route::get('/v1/logistics/tracking/{trackingCode}', [TradeInRequestController::class, 'tracking']);
+Route::get('/logistics/tracking/{trackingCode}', [TradeInRequestController::class, 'tracking']);

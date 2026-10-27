@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\TradeInQuestionnaireRequest;
+use App\Models\TradeInRequest;
 use App\Services\BuyerService;
+use App\Services\LogisticsService;
 use App\Services\ValuationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,7 +15,8 @@ class TradeInRequestController extends Controller
 {
     public function __construct(
         protected BuyerService $buyerService,
-        protected ValuationService $valuationService
+        protected ValuationService $valuationService,
+        protected LogisticsService $logisticsService
     ) {}
 
     /**
@@ -50,21 +53,61 @@ class TradeInRequestController extends Controller
 
     /**
      * Customer responds to final valuation (ACCEPT / REJECT) within 48 hours.
+     * When REJECTed, Shopee Reverse Logistics is automatically initiated.
      * POST /api/v1/trade-in/{id}/respond
      */
     public function respond(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
             'decision' => 'required|string|in:ACCEPT,REJECT,accept,reject',
+            'rejection_reason' => 'nullable|string|max:255',
         ]);
 
         $result = $this->buyerService->respondToTradeIn(
             $request->user()->user_id,
             $id,
-            strtoupper($data['decision'])
+            strtoupper($data['decision']),
+            $data['rejection_reason'] ?? null
         );
 
         return $this->successResponse($result, 'Phản hồi báo giá thu mua thành công.');
+    }
+
+    /**
+     * Get real-time tracking timeline for a trade-in shipment.
+     * GET /api/v1/trade-in/{id}/tracking
+     */
+    public function tracking(Request $request, string $id): JsonResponse
+    {
+        $timeline = $this->logisticsService->getTrackingTimeline($id);
+
+        return $this->successResponse($timeline, 'Lấy thông tin lộ trình vận đơn thành công.');
+    }
+
+    /**
+     * Update logistics status of a trade-in shipment (Carrier / Admin / Webhook).
+     * POST /api/v1/trade-in/{id}/logistics-status
+     */
+    public function updateLogisticsStatus(Request $request, string $id): JsonResponse
+    {
+        $data = $request->validate([
+            'status' => 'required|string',
+            'note' => 'nullable|string|max:500',
+            'location' => 'nullable|string|max:100',
+        ]);
+
+        $tradeIn = TradeInRequest::where('request_id', $id)
+            ->orWhere('tracking_code', $id)
+            ->firstOrFail();
+
+        $updated = $this->logisticsService->updateLogisticsStatus(
+            $tradeIn,
+            $data['status'],
+            $data['note'] ?? null,
+            $data['location'] ?? null
+        );
+
+        return $this->successResponse($updated, 'Cập nhật trạng thái vận đơn thành công.');
     }
 
     /**

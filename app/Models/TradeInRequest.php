@@ -30,6 +30,12 @@ class TradeInRequest extends Model
         'storage_gb',
         'summary_selections',
         'quote_expires_at',
+        'delivery_method',
+        'pickup_address',
+        'pickup_contact_name',
+        'pickup_contact_phone',
+        'tracking_code',
+        'logistics_status',
     ];
 
     protected $casts = [
@@ -67,5 +73,25 @@ class TradeInRequest extends Model
     public function valuations()
     {
         return $this->hasManyThrough(Valuation::class, Inspection::class, 'request_id', 'inspection_id', 'request_id', 'inspection_id');
+    }
+
+    public function trackings(): HasMany
+    {
+        return $this->hasMany(TradeInTracking::class, 'request_id', 'request_id')->orderBy('event_time', 'asc');
+    }
+
+    public function reverseShipments(): HasMany
+    {
+        return $this->hasMany(ReverseShipment::class, 'request_id', 'request_id');
+    }
+
+    public function reverseShipment(): HasOne
+    {
+        return $this->hasOne(ReverseShipment::class, 'request_id', 'request_id')->latest('created_at');
+    }
+
+    public function custodyRecords(): HasMany
+    {
+        return $this->hasMany(CustodyRecord::class, 'request_id', 'request_id');
     }
 }

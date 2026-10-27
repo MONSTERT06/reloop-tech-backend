@@ -19,6 +19,8 @@ class QuoteDecision extends Model
     protected $fillable = [
         'valuation_id',
         'user_decision',
+        'rejection_reason',
+        'audit_note',
         'decided_at',
     ];
 
