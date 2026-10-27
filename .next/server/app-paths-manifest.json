@@ -1,3 +1,4 @@
 {
-  "/(b2c)/products/[id]/page": "app/(b2c)/products/[id]/page.js"
+  "/(b2c)/checkout/page": "app/(b2c)/checkout/page.js",
+  "/(b2c)/cart/page": "app/(b2c)/cart/page.js"
 }

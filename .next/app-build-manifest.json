@@ -30,6 +30,16 @@
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
       "static/chunks/app/(b2c)/products/[id]/page.js"
+    ],
+    "/(b2c)/cart/page": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/(b2c)/cart/page.js"
+    ],
+    "/(b2c)/checkout/page": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/(b2c)/checkout/page.js"
     ]
   }
 }
