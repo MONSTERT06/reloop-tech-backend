@@ -30,7 +30,7 @@ interface TradeInRepositoryInterface
 
     public function createValuation(string $inspectionId, float $finalPrice, int $validHours = 48): mixed;
 
-    public function respondToValuation(string $identifier, string $decision, string $userId, ?string $reason = null): array;
+    public function respondToValuation(string $identifier, string $decision, string $userId, ?string $reason = null, array $returnDetails = [], ?string $expectedValuationId = null): array;
 
     public function getPayouts(?string $status = null): Collection;
 

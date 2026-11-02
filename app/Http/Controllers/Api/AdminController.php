@@ -108,14 +108,20 @@ class AdminController extends Controller
      */
     public function approvePayout(Request $request, string $payoutId): JsonResponse
     {
+        return $this->reconcilePayout($request,$payoutId);
+    }
+
+    public function reconcilePayout(Request $request, string $payoutId): JsonResponse
+    {
         $data = $request->validate([
-            'serial_number' => 'nullable|string|max:100',
+            'payment_reference' => 'required|string|min:3|max:255',
+            'serial_number' => 'required|string|max:100',
             'imei' => 'nullable|string|max:100',
+            'preparation_token'=>'required|uuid','amount'=>'required|integer|min:1',
+            'recipient_confirmed'=>'required|accepted','transfer_confirmed'=>'required|accepted',
         ]);
-
         $result = $this->adminService->approvePayout($payoutId, $request->user()->user_id, $data);
-
-        return $this->successResponse($result, 'Duyệt chi tiền thu mua và nhập kho thiết bị thành công.');
+        return $this->successResponse($result, 'Đã ghi nhận giao dịch chi trả được đối soát và nhập kho thiết bị.');
     }
 
     /**
@@ -139,6 +145,8 @@ class AdminController extends Controller
             'device_unit_id' => 'nullable|uuid|exists:device_units,device_unit_id',
             'title' => 'nullable|string|max:255',
             'price' => 'nullable|numeric|min:0',
+            'image_url' => ['nullable', 'string', 'max:1000', 'regex:~^(https?://[^\s]+|/storage/product-photos/[a-zA-Z0-9._-]+)$~'],
+            'description' => 'nullable|string|max:10000',
         ]);
 
         $listing = $this->adminService->publishListing($targetId, $data);

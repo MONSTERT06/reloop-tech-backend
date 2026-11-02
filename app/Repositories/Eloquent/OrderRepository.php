@@ -98,6 +98,7 @@ class OrderRepository implements OrderRepositoryInterface
                         'reservation' => ['Thiết bị này đã được người khác giữ chỗ hoặc đặt mua'],
                     ]);
                 }
+                if ($reservation?->order_id) throw ValidationException::withMessages(['reservation' => ['Thiết bị đã được giữ trong một đơn hàng. Hãy xử lý hoặc hủy đơn đó trước khi đặt lại.']]);
 
                 if (! $reservation) {
                     Reservation::create([
@@ -120,6 +121,7 @@ class OrderRepository implements OrderRepositoryInterface
 
             foreach ($listingIds as $listingId) {
                 $listing = $lockedListings->get($listingId);
+                Reservation::where('listing_id', $listingId)->where('buyer_id', $buyerId)->where('status', 'ACTIVE')->whereNull('order_id')->update(['order_id' => $order->order_id]);
                 $snapshot = $this->buildOrderSnapshot($listing);
                 $snapshots[] = $snapshot;
 
@@ -157,11 +159,24 @@ class OrderRepository implements OrderRepositoryInterface
     {
         $expired = Reservation::query()->expired()->get();
         foreach ($expired as $reservation) {
-            $reservation->update(['status' => 'EXPIRED']);
-            Listing::whereKey($reservation->listing_id)
-                ->where('status', 'RESERVED')
-                ->update(['status' => 'ACTIVE']);
+            DB::transaction(function () use ($reservation) {
+                $listing = Listing::whereKey($reservation->listing_id)->lockForUpdate()->first();
+                $fresh = Reservation::whereKey($reservation->reservation_id)->expired()->first();
+                if (! $fresh) return;
+                $fresh->update(['status' => 'EXPIRED']);
+                if ($listing?->status === 'RESERVED' && ! Reservation::where('listing_id', $listing->listing_id)->active()->exists()) $listing->update(['status' => 'ACTIVE']);
+            }, 3);
         }
+        Order::where('status', 'PENDING_PAYMENT')->whereHas('reservations', fn ($q) => $q->where('status', 'EXPIRED'))
+            ->whereDoesntHave('reservations', fn ($q) => $q->where('status', 'ACTIVE')->where('expires_at', '>', now()))
+            ->update(['status' => 'EXPIRED']);
+        $expired = Order::where('status', 'EXPIRED')->where(fn ($q) => $q->whereNotNull('learning_reward_id')->orWhere(fn ($w) => $w->where('wallet_applied', '>', 0)->whereDoesntHave('walletEntries', fn ($e) => $e->where('type', 'CHECKOUT_REFUND'))))->pluck('order_id');
+        foreach ($expired as $id) DB::transaction(function () use ($id) {
+            $order = Order::whereKey($id)->lockForUpdate()->firstOrFail();
+            if ($order->status !== 'EXPIRED') return;
+            app(\App\Services\LearningService::class)->restore($id);
+            app(\App\Services\WalletCheckoutService::class)->refund($order, 'expired:'.$id);
+        });
     }
 
     private function buildOrderSnapshot(Listing $listing): array
@@ -180,7 +195,7 @@ class OrderRepository implements OrderRepositoryInterface
                 ?? $passportData['passport_code']
                 ?? $listing->deviceUnit?->passport?->passport_id,
             'serial_number' => $identifier?->serial_number,
-            'grade' => $passportData['grade'] ?? $passportData['grade_code'] ?? null,
+            'grade' => $listing->grade_code,
             'specs_snapshot' => $passportData['specs']
                 ?? $passportData['specifications']
                 ?? $specifications,
@@ -189,7 +204,8 @@ class OrderRepository implements OrderRepositoryInterface
 
     public function getUserOrders(string $buyerId): Collection
     {
-        return Order::with(['items.listing.deviceUnit.productModel', 'payments.transactions'])
+        $this->releaseExpiredReservations();
+        return Order::with(['items.listing.deviceUnit.productModel', 'payments.transactions', 'fulfillment', 'cancellation'])
             ->where('buyer_id', $buyerId)
             ->latest()
             ->get();
@@ -219,7 +235,7 @@ class OrderRepository implements OrderRepositoryInterface
     public function publishDeviceUnit(string $deviceUnitId, array $data = []): Listing
     {
         return DB::transaction(function () use ($deviceUnitId, $data) {
-            $deviceUnit = DeviceUnit::with(['passport.versions', 'productModel'])->findOrFail($deviceUnitId);
+            $deviceUnit = DeviceUnit::with(['passport.versions', 'productModel'])->lockForUpdate()->findOrFail($deviceUnitId);
 
             if ($deviceUnit->physical_status !== 'IN_STOCK') {
                 throw ValidationException::withMessages([
@@ -250,6 +266,8 @@ class OrderRepository implements OrderRepositoryInterface
                     'title' => $title,
                     'price' => $price,
                     'status' => 'ACTIVE',
+                    'image_url' => $data['image_url'] ?? $listing->image_url,
+                    'description' => $data['description'] ?? $listing->description,
                 ]);
             } else {
                 $listing = Listing::create([
@@ -258,6 +276,8 @@ class OrderRepository implements OrderRepositoryInterface
                     'title' => $title,
                     'price' => $price,
                     'status' => 'ACTIVE',
+                    'image_url' => $data['image_url'] ?? null,
+                    'description' => $data['description'] ?? null,
                 ]);
             }
 
@@ -269,12 +289,11 @@ class OrderRepository implements OrderRepositoryInterface
 
     public function createPaymentTransaction(string $orderId, string $provider = 'MOMO'): array
     {
+        $this->releaseExpiredReservations();
         return DB::transaction(function () use ($orderId, $provider) {
-            $this->releaseExpiredReservations();
+            $order = Order::with(['items.listing.deviceUnit', 'payments'])->whereKey($orderId)->lockForUpdate()->firstOrFail();
 
-            $order = Order::with(['items.listing.deviceUnit', 'payments'])->findOrFail($orderId);
-
-            if ($order->status === 'PAID') {
+            if ($order->status === 'PAID' || $order->payment_method === 'COD') {
                 throw ValidationException::withMessages([
                     'order' => ['Đơn hàng này đã được thanh toán thành công trước đó.'],
                 ]);
@@ -289,6 +308,7 @@ class OrderRepository implements OrderRepositoryInterface
             // Verify active reservations
             $listingIds = $order->items->pluck('listing_id')->toArray();
             $activeCount = Reservation::whereIn('listing_id', $listingIds)
+                ->where(fn ($q) => $q->where('order_id', $orderId)->orWhereNull('order_id'))
                 ->where('buyer_id', $order->buyer_id)
                 ->where('status', 'ACTIVE')
                 ->where('expires_at', '>', now())
@@ -306,8 +326,17 @@ class OrderRepository implements OrderRepositoryInterface
                 ['total_amount' => $order->total_amount, 'status' => 'PENDING']
             );
 
-            $txnCode = 'TXN-'.strtoupper(Str::random(12));
-            $transaction = PaymentTransaction::create([
+            if ($order->payment_method) {
+                if (! $order->shipping_address) throw ValidationException::withMessages(['order' => ['Thiếu địa chỉ nhận hàng. Vui lòng liên hệ hỗ trợ.']]);
+                $provider = $order->payment_method;
+                if ($provider === 'SANDBOX' && ! \App\Services\CheckoutService::sandbox()) throw ValidationException::withMessages(['payment' => ['Chế độ thử nghiệm đã tắt.']]);
+                if ($provider === 'BANKING' && ! \App\Services\CheckoutService::bankCheckoutReady()) throw ValidationException::withMessages(['payment' => ['Chuyển khoản đang tạm ngưng. Vui lòng thử lại sau.']]);
+            } elseif (! \App\Services\CheckoutService::sandbox()) {
+                throw ValidationException::withMessages(['payment' => ['Đơn cũ chưa có thông tin nhận hàng. Hãy hủy đơn và đặt lại.']]);
+            }
+            $transaction = $payment->transactions()->where('provider', strtoupper($provider))->where('status', 'PENDING')->latest()->first();
+            $txnCode = $transaction?->transaction_code ?? 'TXN-'.strtoupper(Str::random(12));
+            $transaction ??= PaymentTransaction::create([
                 'payment_id' => $payment->payment_id,
                 'transaction_code' => $txnCode,
                 'provider' => strtoupper($provider),
@@ -315,8 +344,13 @@ class OrderRepository implements OrderRepositoryInterface
                 'status' => 'PENDING',
             ]);
 
-            $paymentUrl = "https://sandbox.reloop.vn/payment/checkout?txn={$txnCode}&amount={$order->total_amount}&order_id={$order->order_id}";
+            $paymentUrl = rtrim(config('checkout.frontend_url'), '/')."/orders/{$order->order_id}";
             $qrCode = "RELOOP_PAY|{$txnCode}|{$order->total_amount}|".strtoupper($provider);
+            $memo = 'RL'.substr(str_replace('-', '', $transaction->transaction_id), -20);
+            if ($order->payment_method === 'SANDBOX') $qrCode = $paymentUrl;
+            if ($order->payment_method === 'BANKING') $qrCode = \App\Services\VietQrPayload::make(config('checkout.bank_bin'), config('checkout.bank_account'), (int) $order->total_amount, $memo);
+            $expires = Reservation::where('order_id', $orderId)->where('status', 'ACTIVE')->min('expires_at')
+                ?? Reservation::whereIn('listing_id', $listingIds)->where('buyer_id', $order->buyer_id)->where('status', 'ACTIVE')->min('expires_at');
 
             return [
                 'order_id' => $order->order_id,
@@ -327,7 +361,11 @@ class OrderRepository implements OrderRepositoryInterface
                 'amount' => (float) $order->total_amount,
                 'payment_url' => $paymentUrl,
                 'qr_code' => $qrCode,
-                'expires_at' => now()->addMinutes(10)->toIso8601String(),
+                'expires_at' => $expires ? \Illuminate\Support\Carbon::parse($expires)->toIso8601String() : null,
+                'is_sandbox' => $order->payment_method === 'SANDBOX',
+                'automatic_confirmation' => $order->payment_method === 'BANKING' && \App\Services\CheckoutService::automaticBanking(),
+                'transfer_reference' => $memo,
+                'bank' => $order->payment_method === 'BANKING' ? ['name' => config('checkout.bank_name'), 'bin' => config('checkout.bank_bin'), 'account' => config('checkout.bank_account'), 'account_name' => config('checkout.bank_account_name')] : null,
             ];
         });
     }
@@ -344,7 +382,11 @@ class OrderRepository implements OrderRepositoryInterface
                 $txnIdentifier = $transaction?->transaction_code;
             }
 
-            $transaction = PaymentTransaction::with(['payment.order.items.listing.deviceUnit'])
+            $identified = PaymentTransaction::where('transaction_code', $txnIdentifier)->orWhere('transaction_id', $txnIdentifier)->first();
+            if (! $identified) throw ValidationException::withMessages(['transaction' => ['Không tìm thấy thông tin giao dịch thanh toán.']]);
+            // Cancellation, payment URL creation and payment success lock the order first.
+            $order = Order::whereKey($identified->payment->order_id)->lockForUpdate()->firstOrFail();
+            $transaction = PaymentTransaction::with(['payment'])
                 ->where('transaction_code', $txnIdentifier)
                 ->orWhere('transaction_id', $txnIdentifier)
                 ->lockForUpdate()
@@ -357,12 +399,13 @@ class OrderRepository implements OrderRepositoryInterface
             }
 
             $payment = $transaction->payment;
-            $order = $payment->order;
+
+            if (isset($payload['amount']) && (int) $payload['amount'] !== (int) $transaction->amount) throw ValidationException::withMessages(['amount' => ['Số tiền thanh toán không khớp giao dịch.']]);
 
             // 1. DUPLICATE CALLBACK (Idempotency Key Check)
             $existingCallback = PaymentCallback::where('idempotency_key', $idempotencyKey)->first();
 
-            if ($existingCallback || $order->status === 'PAID' || $transaction->status === 'SUCCESS') {
+            if ($existingCallback || $order->status === 'PAID' || in_array($transaction->status, ['SUCCESS', 'REFUND_PENDING', 'REFUNDED'], true)) {
                 return [
                     'is_duplicate' => true,
                     'idempotency_key' => $idempotencyKey,
@@ -384,7 +427,7 @@ class OrderRepository implements OrderRepositoryInterface
                     'status' => 'FAILED',
                 ]);
                 $transaction->update(['status' => 'FAILED']);
-                $payment->update(['status' => 'FAILED']);
+                if ($order->status !== 'CANCELLED') $payment->update(['status' => 'FAILED']);
 
                 return [
                     'is_duplicate' => false,
@@ -402,9 +445,10 @@ class OrderRepository implements OrderRepositoryInterface
                 $isConflict = true;
             }
 
-            foreach ($order->items as $item) {
+            foreach ($order->items()->orderBy('listing_id')->get() as $item) {
                 $listing = Listing::whereKey($item->listing_id)->lockForUpdate()->first();
                 $reservation = Reservation::where('listing_id', $item->listing_id)
+                    ->where(fn ($q) => $q->where('order_id', $order->order_id)->orWhereNull('order_id'))
                     ->where('buyer_id', $order->buyer_id)
                     ->where('status', 'ACTIVE')
                     ->where('expires_at', '>', now())
@@ -434,13 +478,14 @@ class OrderRepository implements OrderRepositoryInterface
 
                 $transaction->update(['status' => 'REFUND_PENDING']);
                 $payment->update(['status' => 'REFUND_PENDING']);
+                if ($order->status === 'CANCELLED') app(\App\Services\OrderCancellationService::class)->latePayment($order, $transaction);
 
                 PaymentCallback::create([
                     'transaction_id' => $transaction->transaction_id,
                     'idempotency_key' => $idempotencyKey,
                     'payload' => array_merge($payload, [
-                        'edge_case' => 'LATE_PAYMENT_OVERDUE_RESERVATION',
-                        'refund_reason' => 'Đơn hàng thanh toán quá hạn 10 phút, thiết bị đã được thu hồi hoặc bán cho khách khác.',
+                        'edge_case' => $order->status === 'CANCELLED' ? 'PAYMENT_AFTER_CANCELLATION' : 'LATE_PAYMENT_OVERDUE_RESERVATION',
+                        'refund_reason' => 'Thanh toán đến sau khi đơn hủy, hết hạn hoặc thiết bị không còn được giữ cho đơn này.',
                     ]),
                     'processed_at' => now(),
                     'status' => 'REFUND_PENDING',
@@ -453,7 +498,7 @@ class OrderRepository implements OrderRepositoryInterface
                     'order_id' => $order->order_id,
                     'order_status' => $order->status,
                     'payment_status' => 'REFUND_PENDING',
-                    'message' => 'Thanh toán quá hạn giữ chỗ thiết bị. Đã chuyển vào quỹ đối soát hoàn tiền (REFUND_PENDING).',
+                    'message' => 'Thanh toán cần được đối soát hoàn tiền; đơn hủy hoặc hết hạn không được khôi phục.',
                 ];
             }
 
@@ -482,6 +527,8 @@ class OrderRepository implements OrderRepositoryInterface
 
                 Reservation::where('listing_id', $item->listing_id)
                     ->where('buyer_id', $order->buyer_id)
+                    ->where(fn ($q) => $q->where('order_id', $order->order_id)->orWhereNull('order_id'))
+                    ->where('status', 'ACTIVE')
                     ->update(['status' => 'COMPLETED']);
             }
 

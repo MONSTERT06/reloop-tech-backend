@@ -1,73 +1,17 @@
-import React from "react";
 import Link from "next/link";
-import { Sparkles, ArrowRight, ShieldCheck, RefreshCw, Zap } from "lucide-react";
+import {redirect} from "next/navigation";
+import {ArrowRight,ShieldCheck,ClipboardCheck,RotateCcw} from "lucide-react";
+import {HomeJournal,HomeProducts} from "@/components/home-discovery";
+import {shopUrl,storeCategories} from "@/lib/store-navigation";
 
-export default function B2CHomePage() {
-  return (
-    <div className="min-h-screen bg-slate-50 py-12">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        {/* Hero Section */}
-        <div className="relative overflow-hidden rounded-3xl bg-slate-900 px-8 py-16 text-white shadow-xl sm:px-16">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/20 px-3.5 py-1 text-xs font-bold text-emerald-400 border border-emerald-500/30">
-              <Sparkles className="h-3.5 w-3.5" />
-              ReLoop Certified Refurbished
-            </div>
-            <h1 className="mt-4 text-4xl font-black tracking-tight sm:text-5xl">
-              Mua đồ công nghệ cũ <br />
-              <span className="text-emerald-400">An tâm như máy mới.</span>
-            </h1>
-            <p className="mt-4 text-sm text-slate-300 sm:text-base leading-relaxed">
-              Mỗi thiết bị tại ReLoop đều trải qua quy trình kiểm định 45 bước tiêu chuẩn quốc tế. Bảo hành 12 tháng, 1 đổi 1 trong 30 ngày.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-4">
-              <Link
-                href="/trade-in"
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-6 py-3.5 text-sm font-bold text-slate-950 hover:bg-emerald-400 transition shadow-lg"
-              >
-                Định giá & Bán máy cũ (C2B) <ArrowRight className="h-4 w-4" />
-              </Link>
-              <button
-                type="button"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-6 py-3.5 text-sm font-bold text-white hover:bg-white/20 transition backdrop-blur"
-              >
-                Khám phá sản phẩm B2C
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Feature Badges */}
-        <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-              <ShieldCheck className="h-6 w-6" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">Kiểm định 45 bước</h3>
-              <p className="text-xs text-slate-500">Bảo đảm zin nguyên bản, pin đạt chuẩn</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-              <RefreshCw className="h-6 w-6" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">Bảo hành 12 tháng</h3>
-              <p className="text-xs text-slate-500">Lỗi 1 đổi 1 trong 30 ngày đầu</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-              <Zap className="h-6 w-6" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">Thu cũ đổi mới</h3>
-              <p className="text-xs text-slate-500">Trợ giá lên đời đến 2.000.000₫</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+export default function HomePage({searchParams}:{searchParams:Record<string,string|string[]|undefined>}){
+  // Preserve links shared before the dedicated shop was introduced.
+  if(searchParams.category||searchParams.q){const p=new URLSearchParams();for(const[k,v]of Object.entries(searchParams))if(typeof v==="string")p.set(k,v);redirect('/shop?'+p);}
+  const focus=[{title:"Điện thoại cho mỗi ngày",text:"Chọn dung lượng, ngân sách và tình trạng phù hợp với cách bạn dùng máy.",image:"/images/journal/journal-phone.jpg",href:"/shop?category=phone",action:"Khám phá điện thoại"},{title:"Một góc làm việc tốt hơn",text:"Laptop cho học tập và công việc. Đọc hồ sơ từng máy trước khi quyết định.",image:"/images/editorial/workstation.jpg",href:"/shop?category=laptop",action:"Tìm laptop phù hợp"},{title:"Gọn nhẹ cho học tập & sáng tạo",text:"Máy tính bảng và những điều cần hỏi về màn hình, pin, phụ kiện đi kèm.",image:"/images/editorial/tablet.jpg",href:"/shop?category=tablet",action:"Xem máy tính bảng"}];
+  return <main className="store-home reloop-home"><section className="site-container store-hero home-hero" aria-labelledby="store-title"><div className="store-hero-copy"><p className="store-kicker">MUA · BÁN · THÊM MỘT VÒNG ĐỜI</p><h1 id="store-title">Công nghệ tốt.<br/>Lựa chọn thông minh hơn.</h1><p className="store-hero-description">Thiết bị đã qua sử dụng, tình trạng được công bố theo từng máy. Khám phá lựa chọn của bạn hoặc bán chiếc máy không còn dùng.</p><div className="store-hero-actions"><Link href="/shop" className="btn-primary">Khám phá cửa hàng<ArrowRight size={16}/></Link><Link href="/trade-in" className="btn-secondary">Bán máy cho ReLoop</Link></div></div><div className="store-hero-photo"><img src="/images/journal/journal-phone.jpg" alt="Điện thoại trên bàn làm việc sáng — ảnh minh họa Sophia Stark / Unsplash" width={1100} height={850} fetchPriority="high"/></div></section>
+  <section className="site-container home-trust-row" aria-label="Mua máy có cơ sở"><div><span><ShieldCheck size={29}/></span><div><h2>Hồ sơ của đúng chiếc máy</h2><p>Đối chiếu tình trạng, linh kiện và ghi chú kiểm định trước khi mua.</p><Link href="/grading">Cách phân hạng →</Link></div></div><div><span><ClipboardCheck size={29}/></span><div><h2>Giá & tình trạng rõ ràng</h2><p>So sánh những lựa chọn đang bán theo ngân sách và nhu cầu.</p><Link href="/compare">So sánh thiết bị →</Link></div></div><div><span><RotateCcw size={29}/></span><div><h2>Hỗ trợ trong từng bước</h2><p>Theo dõi đơn hàng, gửi yêu cầu trả hàng hoặc nhờ nhân viên hỗ trợ.</p><Link href="/support">Thông tin mua bán →</Link></div></div></section>
+  <section className="site-container home-focus"><div className="store-section-heading"><h2>Thiết bị cho điều bạn cần</h2><Link href="/buying-guide">Giúp tôi chọn máy →</Link></div><div className="home-focus-grid">{focus.map(item=><article key={item.title}><Link href={item.href}><img src={item.image} alt="Ảnh minh họa danh mục thiết bị" width={800} height={500} loading="lazy"/></Link><div><h3>{item.title}</h3><p>{item.text}</p><Link href={item.href}>{item.action}<ArrowRight size={15}/></Link></div></article>)}</div></section>
+  <section className="site-container home-category-section"><div className="store-section-heading"><h2>Mua theo danh mục</h2><Link href="/shop">Toàn bộ cửa hàng →</Link></div><div className="home-category-grid">{storeCategories.map(c=><Link href={shopUrl({category:c.key})} key={c.key}><div><img src={c.image} alt="" width={260} height={200} loading="lazy"/></div><h3>{c.name}<ArrowRight size={15}/></h3></Link>)}<Link href="/shop?price=under5"><div><span className="home-budget-tile">Dưới<br/><strong>5 triệu</strong></span></div><h3>Chọn theo ngân sách<ArrowRight size={15}/></h3></Link></div></section>
+  <HomeProducts/>
+  <section className="site-container home-service-grid"><article><img src="/images/journal/journal-inspection.jpg" alt="Bộ dụng cụ kiểm tra thiết bị — ảnh minh họa Joel Rohland / Unsplash" width={500} height={500} loading="lazy"/><div><p className="store-kicker">NHÂN VIÊN RELOOP</p><h2>Có người cùng bạn chọn máy.</h2><p>Hỏi về pin, ngoại hình và phụ kiện. Chưa rõ thông tin nào, cùng làm rõ trước khi đặt.</p><Link href="/help/chat" className="btn-secondary">Nhắn nhân viên →</Link></div></article><article><img src="/images/journal/journal-workspace.jpg" alt="Thiết bị và dụng cụ trên bàn — ảnh minh họa Bayu Syaits / Unsplash" width={500} height={500} loading="lazy"/><div><p className="store-kicker">THU MUA THIẾT BỊ CŨ</p><h2>Máy cũ của bạn, khởi đầu mới.</h2><p>Nhận giá sơ bộ, gửi kiểm định và xem báo giá chính thức trước khi quyết định bán.</p><Link href="/trade-in" className="btn-primary">Nhận báo giá →</Link></div></article></section><HomeJournal/></main>;
 }

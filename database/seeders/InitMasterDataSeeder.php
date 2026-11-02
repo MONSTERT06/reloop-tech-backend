@@ -138,6 +138,7 @@ class InitMasterDataSeeder extends Seeder
         // 7. Sample Grading Policies
         foreach (['GRADE_A', 'GRADE_B', 'GRADE_A_PLUS', 'GRADE_C'] as $gradeCode) {
             $definition = GradingPolicy::definitions()[$gradeCode];
+            unset($definition['appearance_criteria']);
             GradingPolicy::updateOrCreate(
                 ['grade_code' => $gradeCode],
                 $definition

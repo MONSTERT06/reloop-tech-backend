@@ -2,14 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Models\DeviceIdentifier;
+use App\Models\DevicePassport;
 use App\Models\DeviceUnit;
-use App\Models\GradingPolicy;
 use App\Models\Listing;
 use App\Models\PassportVersion;
 use App\Models\ProductModel;
 use App\Services\LogisticsService;
 use Database\Seeders\InitMasterDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class FrontendResponseStandardizationTest extends TestCase
@@ -43,7 +45,7 @@ class FrontendResponseStandardizationTest extends TestCase
         $this->flushHeaders();
         app('auth')->forgetGuards();
 
-        return $this->withHeader('Authorization', 'Bearer ' . $token);
+        return $this->withHeader('Authorization', 'Bearer '.$token);
     }
 
     private function createInStockDevice(?string $grade = 'GRADE_A_PLUS'): DeviceUnit
@@ -56,13 +58,13 @@ class FrontendResponseStandardizationTest extends TestCase
             'physical_status' => 'IN_STOCK',
         ]);
 
-        \App\Models\DeviceIdentifier::create([
+        DeviceIdentifier::create([
             'device_unit_id' => $unit->device_unit_id,
-            'serial_number' => 'SN-B2C-' . strtoupper(\Illuminate\Support\Str::random(8)),
-            'imei' => '358' . mt_rand(100000000000, 999999999999),
+            'serial_number' => 'SN-B2C-'.strtoupper(Str::random(8)),
+            'imei' => '358'.mt_rand(100000000000, 999999999999),
         ]);
 
-        $passport = \App\Models\DevicePassport::create([
+        $passport = DevicePassport::create([
             'device_unit_id' => $unit->device_unit_id,
             'current_version' => 1,
             'status' => 'VERIFIED',
@@ -160,10 +162,10 @@ class FrontendResponseStandardizationTest extends TestCase
                 'success' => true,
                 'data' => [
                     'listing_id' => $listingId,
-                    'grade_label_vn' => '99% Like New',
+                    'grade_label_vn' => 'Như mới',
                     'device_passport_tab' => [
                         'grade_badge' => [
-                            'badge_text' => '99% Like New',
+                            'badge_text' => 'Như mới',
                         ],
                     ],
                 ],
@@ -176,7 +178,7 @@ class FrontendResponseStandardizationTest extends TestCase
         foreach ($checklist as $item) {
             $this->assertArrayHasKey('component_name', $item);
             $this->assertArrayHasKey('status', $item);
-            $this->assertContains($item['status'], ['PASS', 'REPLACED', 'FAILED']);
+            $this->assertContains($item['status'], ['PASS', 'REPLACED', 'FAILED', 'UNKNOWN']);
             $this->assertArrayHasKey('is_original', $item);
             $this->assertArrayHasKey('note', $item);
         }
@@ -199,8 +201,8 @@ class FrontendResponseStandardizationTest extends TestCase
             ]);
         $requestId = $submitRes->json('data.request_id');
 
-        // 2. Advance logistics status
-        $this->withAuth($buyerToken)
+        // 2. Staff confirms logistics handoff
+        $this->withAuth($this->authenticate('inspector@reloop.vn'))
             ->postJson("/api/v1/trade-in/{$requestId}/logistics-status", [
                 'status' => LogisticsService::STATUS_IN_TRANSIT,
                 'note' => 'Shipper đang chuyển máy về kho',

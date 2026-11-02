@@ -19,6 +19,16 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <env name="SEPAY_WEBHOOK_ENABLED" value="false" force="true"/>
+        <env name="SEPAY_WEBHOOK_MODE" value="test" force="true"/>
+        <env name="PAYMENT_SANDBOX" value="true" force="true"/>
+        <env name="RELOOP_SHIPPING_MODE" value="demo" force="true"/>
+        <env name="GHN_STAGING_TOKEN" value="" force="true"/>
+        <env name="GHN_STAGING_SHOP_ID" value="" force="true"/>
+        <env name="GHN_STAGING_WEBHOOK_SECRET" value="" force="true"/>
+        <env name="PAYMENT_BANK_BIN" value="" force="true"/>
+        <env name="PAYMENT_BANK_ACCOUNT" value="" force="true"/>
+        <env name="PAYMENT_BANK_ACCOUNT_NAME" value="" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>

@@ -3,6 +3,8 @@
 .env
 .env.backup
 .env.production
+.env.*
+!.env.example
 .phpactor.json
 .phpunit.result.cache
 /.fleet
@@ -16,6 +18,9 @@
 /public/build
 /public/hot
 /public/storage
+.next/
+out/
+*.tsbuildinfo
 /storage/*.key
 /storage/pail
 /vendor

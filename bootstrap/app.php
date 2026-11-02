@@ -19,6 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withSchedule(function (Schedule $schedule): void {
         $schedule->command('reservations:expire')->everyMinute();
+        $schedule->command('model:prune', ['--model'=>\App\Models\AssistantThread::class])->daily();
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([

@@ -20,11 +20,19 @@ class Payout extends Model
         'acquisition_id',
         'amount',
         'status',
+        'payment_reference',
+        'paid_at',
+        'approved_by',
+        'beneficiary', 'details_version', 'preparation_token', 'prepared_at', 'prepared_by', 'device_unit_id',
+        'notification_sent_at', 'receipt_sent_at', 'email_status',
     ];
 
     protected $casts = [
         'amount' => 'decimal:0',
+        'beneficiary' => 'encrypted:array', 'prepared_at' => 'datetime', 'paid_at' => 'datetime',
+        'notification_sent_at' => 'datetime', 'receipt_sent_at' => 'datetime',
     ];
+    protected $hidden = ['beneficiary', 'preparation_token'];
 
     public function acquisition(): BelongsTo
     {

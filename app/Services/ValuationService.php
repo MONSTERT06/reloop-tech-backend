@@ -62,7 +62,8 @@ class ValuationService
      */
     public function calculateInstantValuation(int $modelId, array $attributes = []): array
     {
-        $preliminaryPrice = $this->calculatePreliminaryPrice($modelId, $attributes);
+        $explanation = $this->explainPreliminaryPrice($modelId, $attributes);
+        $preliminaryPrice = $explanation['price'];
         $summarySelections = $this->buildSummarySelections($attributes);
         $quoteExpiresAt = Carbon::now()->addHours(48);
 
@@ -70,6 +71,7 @@ class ValuationService
             'preliminary_price' => $preliminaryPrice,
             'summary_selections' => $summarySelections,
             'quote_expires_at' => $quoteExpiresAt,
+            'explanation' => $explanation,
         ];
     }
 
@@ -78,13 +80,19 @@ class ValuationService
      */
     public function calculatePreliminaryPrice(int $modelId, array $attributes = []): float
     {
+        return (float) $this->explainPreliminaryPrice($modelId, $attributes)['price'];
+    }
+
+    public function explainPreliminaryPrice(int $modelId, array $attributes = []): array
+    {
         // Explicit price provided without questionnaire override
         if (! empty($attributes['preliminary_price']) && is_numeric($attributes['preliminary_price']) && (float) $attributes['preliminary_price'] > 0 && empty($attributes['cosmetic_condition'])) {
-            return (float) $attributes['preliminary_price'];
+            return ['price'=>(float) $attributes['preliminary_price'],'source'=>'LEGACY_INPUT','source_label'=>'Giá nhập qua luồng cũ, chưa đối chiếu thị trường','is_demo'=>true];
         }
 
         $model = ProductModel::with(['brand', 'category'])->find($modelId);
         $basePrice = 8000000.0;
+        $source='DEMO_FALLBACK'; $count=0; $average=null; $demo=true;
 
         if ($model) {
             $brandName = strtolower($model->brand?->name ?? '');
@@ -97,6 +105,9 @@ class ValuationService
 
             if ($avgListingPrice && $avgListingPrice > 0) {
                 $basePrice = (float) $avgListingPrice * 0.70;
+                $source='INTERNAL_LISTINGS'; $average=(float)$avgListingPrice;
+                $samples=Listing::whereHas('deviceUnit',fn($q)=>$q->where('model_id',$modelId))->where('status','ACTIVE')->get(['title']);
+                $count=$samples->count(); $demo=$samples->contains(fn($item)=>preg_match('/test|mẫu/iu',$item->title));
             } else {
                 if (str_contains($brandName, 'apple') || str_contains($modelName, 'iphone')) {
                     $basePrice = 12000000.0;
@@ -170,7 +181,7 @@ class ValuationService
 
         $calculated = ($basePrice + $storageAdjustment) * $cosmeticMultiplier * $screenMultiplier * $batteryMultiplier + $accessoryAdjustment;
 
-        return max(1000000.0, round($calculated / 50000.0) * 50000.0);
+        return ['price'=>max(1000000.0, round($calculated / 50000.0) * 50000.0), 'source'=>$source,'source_label'=>$source==='INTERNAL_LISTINGS' ? 'Giá niêm yết nội bộ ReLoop × 70%' : 'Giá mẫu theo hãng / model (chưa có mốc thị trường)', 'is_demo'=>(bool)$demo, 'sample_count'=>$count, 'average_listing_price'=>$average, 'base_price'=>$basePrice, 'storage_adjustment'=>$storageAdjustment,'cosmetic_multiplier'=>$cosmeticMultiplier,'screen_multiplier'=>$screenMultiplier,'battery_multiplier'=>$batteryMultiplier,'accessory_adjustment'=>$accessoryAdjustment,'rounding'=>50000,'minimum'=>1000000,'formula'=>'(Giá cơ sở + điều chỉnh bộ nhớ) × ngoại hình × màn hình × pin + phụ kiện; làm tròn 50.000đ, sàn 1.000.000đ','calculated_at'=>now()->toIso8601String(), 'notice'=>'Ước tính từ quy tắc nội bộ, không phải AI dự báo hoặc giá giao dịch thị trường đã xác minh. Giá cuối cùng cần kiểm định và khách xác nhận.'];
     }
 
     /**

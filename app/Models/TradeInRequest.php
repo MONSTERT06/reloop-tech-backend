@@ -29,6 +29,7 @@ class TradeInRequest extends Model
         'accessories',
         'storage_gb',
         'summary_selections',
+        'preliminary_basis',
         'quote_expires_at',
         'delivery_method',
         'pickup_address',
@@ -39,15 +40,21 @@ class TradeInRequest extends Model
     ];
 
     protected $casts = [
+        'carrier_pickup_address' => 'array',
+        'carrier_return_address' => 'array',
+        'carrier_address_version' => 'integer',
+        'payout_details' => 'encrypted:array',
         'preliminary_price' => 'decimal:0',
         'storage_gb' => 'integer',
         'summary_selections' => 'array',
+        'preliminary_basis' => 'array',
         'quote_expires_at' => 'datetime',
     ];
 
     protected $appends = [
         'tracking_timeline',
     ];
+    protected $hidden = ['payout_details'];
 
     public function getTrackingTimelineAttribute(): array
     {
@@ -84,7 +91,7 @@ class TradeInRequest extends Model
 
     public function latestInspection(): HasOne
     {
-        return $this->hasOne(Inspection::class, 'request_id', 'request_id')->latestOfMany();
+        return $this->hasOne(Inspection::class, 'request_id', 'request_id')->latestOfMany('created_at');
     }
 
     public function valuations()
@@ -111,4 +118,5 @@ class TradeInRequest extends Model
     {
         return $this->hasMany(CustodyRecord::class, 'request_id', 'request_id');
     }
+    public function carrierShipments(): HasMany{return $this->hasMany(CarrierShipment::class,'trade_request_id','request_id');}
 }

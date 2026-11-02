@@ -1,9 +1,25 @@
 import type { Metadata } from "next";
+import "./typography.css";
+import "./design-tokens.css";
 import "./globals.css";
+import "./checkout.css";
+import "./retail-theme.css";
+import "./admin.css";
+import "./community.css";
+import "./discovery.css";
+import "./journal.css";
+import "./storefront.css";
+import "./home-feedback.css";
+import "./assistant.css";
+import "./vouchers.css";
+import "./payouts.css";
+import "./shipping.css";
+import "./after-sales.css";
+import { SiteFrame } from "@/components/site-frame";
 
 export const metadata: Metadata = {
   title: "ReLoop Tech - Mua Bán & Thu Cũ Đổi Mới Đồ Công Nghệ",
-  description: "Hệ thống định giá và thu cũ đổi mới thiết bị công nghệ chuẩn quốc tế theo benchmark KEH & Adorama.",
+  description: "Mua thiết bị có hồ sơ kiểm định, nhận báo giá thu mua minh bạch và theo dõi giao nhận, trả hàng tại ReLoop Tech.",
 };
 
 export default function RootLayout({
@@ -13,8 +29,8 @@ export default function RootLayout({
 }) {
   return (
     <html lang="vi">
-      <body className="antialiased bg-slate-50 text-slate-900 selection:bg-emerald-500 selection:text-white">
-        {children}
+      <body>
+        <SiteFrame>{children}</SiteFrame>
       </body>
     </html>
   );

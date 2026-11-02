@@ -8,6 +8,8 @@ use App\Models\Inspection;
 use App\Models\PassportVersion;
 use App\Models\TradeInRequest;
 use App\Models\GradingPolicy;
+use App\Models\User;
+use App\Events\TradeInQuoteUpdated;
 use Illuminate\Validation\ValidationException;
 use App\Repositories\Contracts\TradeInRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
@@ -33,6 +35,8 @@ class InspectorService
     public function startInspection(string $requestId, string $inspectorId): Inspection
     {
         $request = TradeInRequest::findOrFail($requestId);
+        if(\App\Models\CarrierShipment::where('trade_request_id',$requestId)->where('direction','INBOUND')->where('status','!=','CANCELLED')->exists()&&$request->logistics_status!==LogisticsService::STATUS_WAREHOUSE_RECEIVED)throw ValidationException::withMessages(['shipping'=>['Kho phải xác nhận đúng thiết bị sau khi GHN giao kiện trước khi bắt đầu kiểm định.']]);
+        if ($request->valuations()->exists()) throw ValidationException::withMessages(['valuation' => ['Hồ sơ đã có báo giá. Hãy xem kết quả và lịch sử báo giá thay vì bắt đầu lại kiểm định.']]);
         $request->update(['status' => 'INSPECTING']);
 
         app(LogisticsService::class)->updateLogisticsStatus(
@@ -80,21 +84,27 @@ class InspectorService
     /**
      * Issue valuation with 48 hours validity.
      */
-    public function issueValuation(string $inspectionId, float $finalPrice, int $validHours = 48): mixed
+    public function issueValuation(string $inspectionId, float $finalPrice, int $validHours = 48, ?string $issuerId = null): mixed
     {
-        return DB::transaction(function () use ($inspectionId, $finalPrice, $validHours) {
-            $valuation = $this->tradeInRepository->createValuation($inspectionId, $finalPrice, $validHours);
-
+        return DB::transaction(function () use ($inspectionId, $finalPrice, $validHours, $issuerId) {
             $inspection = Inspection::findOrFail($inspectionId);
+            $trade = TradeInRequest::whereKey($inspection->request_id)->lockForUpdate()->firstOrFail();
+            $issuer = User::findOrFail($issuerId ?? $inspection->inspector_id);
+            abort_unless($issuer->status === 'ACTIVE' && ($issuer->hasRole('ADMIN') || ($issuer->hasRole('INSPECTOR') && $inspection->inspector_id === $issuer->user_id)), 403);
+            if ($trade->valuations()->exists() || ! in_array($trade->status, ['INSPECTING', 'RECEIVED'], true) || $trade->logistics_status !== LogisticsService::STATUS_IN_INSPECTION) {
+                throw ValidationException::withMessages(['valuation' => ['Chỉ phát hành báo giá đầu tiên cho hồ sơ đang kiểm định. Điều chỉnh báo giá đã phát hành cần quản trị viên thực hiện qua chức năng điều chỉnh giá.']]);
+            }
+            $valuation = $this->tradeInRepository->createValuation($inspectionId, $finalPrice, $validHours);
+            $valuation->update(['issued_by' => $issuer->user_id, 'issuer_name' => $issuer->full_name]);
             $inspection->update(['status' => 'COMPLETED']);
-            $inspection->tradeInRequest->update(['status' => 'VALUATED']);
+            $trade->update(['status' => 'VALUATED']);
 
             app(LogisticsService::class)->updateLogisticsStatus(
-                $inspection->tradeInRequest,
+                $trade,
                 LogisticsService::STATUS_FINAL_QUOTE_PENDING,
-                'Đã phát hành báo giá cuối cùng, chờ khách hàng xác nhận trong 48 giờ.'
+                'Đã phát hành báo giá sau kiểm định, chờ khách hàng xác nhận trong '.$validHours.' giờ.'
             );
-
+            DB::afterCommit(fn () => SupportRealtime::emit(new TradeInQuoteUpdated($trade->request_id)));
             return $valuation;
         });
     }

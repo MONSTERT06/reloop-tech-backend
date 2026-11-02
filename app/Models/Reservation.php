@@ -22,6 +22,7 @@ class Reservation extends Model
         'buyer_id',
         'expires_at',
         'status',
+        'order_id',
     ];
 
     protected $casts = [

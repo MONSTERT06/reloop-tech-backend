@@ -10,18 +10,17 @@ use App\Models\DeviceUnit;
 use App\Models\GradeAssessment;
 use App\Models\Inspection;
 use App\Models\LifecycleCycle;
-use App\Models\Listing;
 use App\Models\PassportVersion;
 use App\Models\Payout;
-use App\Models\ProductModel;
 use App\Models\QuoteDecision;
 use App\Models\TestResult;
 use App\Models\TradeInRequest;
-use App\Models\User;
 use App\Models\Valuation;
 use App\Repositories\Contracts\TradeInRepositoryInterface;
 use App\Services\LogisticsService;
 use App\Services\ValuationService;
+use App\Events\{InspectionChatMessageSent, TradeInQuoteUpdated};
+use App\Services\SupportRealtime;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -100,6 +99,8 @@ class TradeInRepository implements TradeInRepositoryInterface
             'accessories' => $data['accessories'] ?? null,
             'storage_gb' => isset($data['storage_gb']) ? (int) $data['storage_gb'] : null,
             'summary_selections' => $valuation['summary_selections'],
+            // Preserve the calculation basis with the questionnaire snapshot.
+            'preliminary_basis' => $valuation['explanation'],
             'quote_expires_at' => $valuation['quote_expires_at'],
             'delivery_method' => $deliveryMethod,
             'pickup_address' => $pickupAddress,
@@ -126,8 +127,8 @@ class TradeInRepository implements TradeInRepositoryInterface
             LogisticsService::STATUS_PICKUP_SCHEDULED,
             LogisticsService::STATUS_METADATA[LogisticsService::STATUS_PICKUP_SCHEDULED]['title'],
             $deliveryMethod === LogisticsService::DELIVERY_DOOR_TO_DOOR
-                ? 'Shipper ReLoop đã lên lịch đến tận nơi nhận máy tại: ' . ($pickupAddress ?? 'Địa chỉ khách hàng')
-                : 'Khách hàng đã chọn tự gửi máy tại điểm giao dịch bưu cục ReLoop Drop-off Point.'
+                ? 'Đã tiếp nhận yêu cầu lấy máy; chờ ReLoop xác nhận vận đơn và lịch tại: '.($pickupAddress ?? 'Địa chỉ khách hàng')
+                : 'Khách chọn tự mang hoặc gửi máy đến điểm tiếp nhận đã được ReLoop xác nhận.'
         );
 
         // Khởi tạo CustodyRecord ở phía người dùng
@@ -170,48 +171,17 @@ class TradeInRepository implements TradeInRepositoryInterface
         ]);
     }
 
-    public function respondToValuation(string $identifier, string $decision, string $userId, ?string $reason = null): array
+    public function respondToValuation(string $identifier, string $decision, string $userId, ?string $reason = null, array $returnDetails = [], ?string $expectedValuationId = null): array
     {
-        $valuation = Valuation::with(['inspection.tradeInRequest.user'])->find($identifier);
-        if (! $valuation) {
-            $valuation = Valuation::whereHas('inspection', function ($query) use ($identifier) {
-                $query->where('request_id', $identifier);
-            })->with(['inspection.tradeInRequest.user'])->latest()->first();
-        }
-
-        if (! $valuation) {
+        $identifiedQuote = Valuation::find($identifier);
+        $tradeInRequest = $identifiedQuote ? $identifiedQuote->inspection->tradeInRequest : TradeInRequest::find($identifier);
+        if (! $tradeInRequest) {
             throw ValidationException::withMessages([
                 'trade_in' => ['Không tìm thấy thông tin báo giá hoặc yêu cầu thu mua tương ứng.'],
             ]);
         }
-
-        $tradeInRequest = $valuation->inspection->tradeInRequest;
-
-        if ($tradeInRequest->user_id !== $userId) {
-            $user = User::find($userId);
-            $isAdmin = $user && $user->roles()->where('role_code', 'ADMIN')->exists();
-            if (! $isAdmin) {
-                throw ValidationException::withMessages([
-                    'auth' => ['Bạn không có quyền phản hồi báo giá của yêu cầu này.'],
-                ]);
-            }
-        }
-
-        // Check 48h expiration
-        if ($valuation->expired_at < now() || $valuation->status === 'EXPIRED') {
-            $valuation->update(['status' => 'EXPIRED']);
-            $tradeInRequest->update(['status' => 'EXPIRED']);
-
-            throw ValidationException::withMessages([
-                'valuation' => ['Báo giá định giá đã hết hạn (quá thời hạn 48 giờ).'],
-            ]);
-        }
-
-        if ($valuation->status !== 'PENDING') {
-            throw ValidationException::withMessages([
-                'valuation' => ["Báo giá này đã được phản hồi trước đó (trạng thái: {$valuation->status})."],
-            ]);
-        }
+        abort_unless($tradeInRequest->user_id === $userId, 403, 'Chỉ chủ thiết bị được xác nhận báo giá.');
+        $expectedValuationId ??= $identifiedQuote?->valuation_id;
 
         $decisionUpper = strtoupper(trim($decision));
         if (! in_array($decisionUpper, ['ACCEPT', 'REJECT'], true)) {
@@ -220,11 +190,32 @@ class TradeInRepository implements TradeInRepositoryInterface
             ]);
         }
 
-        return DB::transaction(function () use ($valuation, $tradeInRequest, $decisionUpper, $reason) {
+        $result = DB::transaction(function () use ($tradeInRequest, $expectedValuationId, $decisionUpper, $reason, $returnDetails) {
+            $tradeInRequest = TradeInRequest::whereKey($tradeInRequest->request_id)->lockForUpdate()->firstOrFail();
+            $valuation = $tradeInRequest->valuations()->orderByDesc('revision_number')->lockForUpdate()->first();
+            if (! $valuation) throw ValidationException::withMessages(['valuation' => ['Hồ sơ chưa có báo giá sau kiểm định.']]);
+            // Legacy request-only clients remain valid for the first quote, never a revision.
+            if (($expectedValuationId && $expectedValuationId !== $valuation->valuation_id) || (! $expectedValuationId && $valuation->revision_number > 1)) {
+                throw ValidationException::withMessages(['valuation' => ['Báo giá đã được điều chỉnh. Vui lòng tải lại và xác nhận đúng phiên bản mới nhất.']]);
+            }
+            if (! in_array($tradeInRequest->status, ['VALUATED', 'VALUED', 'EXPIRED'], true) || $tradeInRequest->logistics_status !== LogisticsService::STATUS_FINAL_QUOTE_PENDING || ! in_array($valuation->status, ['PENDING', 'EXPIRED'], true)) {
+                throw ValidationException::withMessages(['valuation' => ['Báo giá đã được phản hồi hoặc đã hết hạn. Vui lòng tải lại yêu cầu.']]);
+            }
+            if ($valuation->expired_at <= now() || $valuation->status === 'EXPIRED') {
+                $valuation->update(['status' => 'EXPIRED']);
+                $tradeInRequest->update(['status' => 'EXPIRED']);
+                DB::afterCommit(fn () => SupportRealtime::emit(new TradeInQuoteUpdated($tradeInRequest->request_id)));
+                return ['expired' => true];
+            }
+            DB::afterCommit(function () use ($tradeInRequest) {
+                SupportRealtime::emit(new TradeInQuoteUpdated($tradeInRequest->request_id));
+                SupportRealtime::emit(new InspectionChatMessageSent($tradeInRequest->request_id));
+            });
             if ($decisionUpper === 'ACCEPT') {
                 QuoteDecision::create([
                     'valuation_id' => $valuation->valuation_id,
                     'user_decision' => 'ACCEPT',
+                    'audit_note' => 'Chủ thiết bị xác nhận báo giá phiên bản '.$valuation->revision_number.', số tiền '.$valuation->final_price.'đ.',
                     'decided_at' => now(),
                 ]);
 
@@ -241,7 +232,10 @@ class TradeInRepository implements TradeInRepositoryInterface
                     'acquisition_id' => $acquisition->acquisition_id,
                     'amount' => $valuation->final_price,
                     'status' => 'PENDING',
+                    'beneficiary' => $tradeInRequest->payout_details,
+                    'details_version' => (int)$tradeInRequest->payout_details_version,
                 ]);
+                app(\App\Services\TradeInPayoutService::class)->event($tradeInRequest,$tradeInRequest->user_id,'OFFER_ACCEPTED','Người bán chấp nhận báo giá phiên bản '.$valuation->revision_number.'. Khoản chi đang chờ thực hiện.',$payout);
 
                 return [
                     'decision' => $decisionUpper,
@@ -274,7 +268,8 @@ class TradeInRepository implements TradeInRepositoryInterface
             $reverseShipment = $this->logisticsService->processReverseLogistics(
                 $tradeInRequest,
                 $valuation,
-                $rejectionReason
+                $rejectionReason,
+                $returnDetails
             );
 
             return [
@@ -283,7 +278,9 @@ class TradeInRepository implements TradeInRepositoryInterface
                 'trade_in_request' => $tradeInRequest->fresh(),
                 'reverse_shipment' => $reverseShipment,
             ];
-        });
+        }, 3);
+        if ($result['expired'] ?? false) throw ValidationException::withMessages(['valuation' => ['Báo giá đã hết hạn. Vui lòng liên hệ bộ phận thu mua để xem xét và phát hành báo giá mới.']]);
+        return $result;
     }
 
     public function getPayouts(?string $status = null): Collection
@@ -298,25 +295,51 @@ class TradeInRepository implements TradeInRepositoryInterface
             $query->where('status', strtoupper($status));
         }
 
-        return $query->get();
+        return $query->get()->each(function (Payout $payout) {
+            $details = $payout->beneficiary;
+            $payout->setAttribute('beneficiary_ready', filled($details));
+            $payout->setAttribute('bank_summary', $details ? $details['bank_name'].' · ****'.substr($details['account_number'],-4) : null);
+        });
     }
 
     public function approvePayout(string $payoutId, string $adminId, array $deviceData = []): array
     {
         return DB::transaction(function () use ($payoutId, $adminId, $deviceData) {
+            $identified = Payout::with('acquisition.valuation')->findOrFail($payoutId);
+            $trade = TradeInRequest::whereKey($identified->acquisition->valuation->request_id)->lockForUpdate()->firstOrFail();
             $payout = Payout::with([
                 'acquisition.valuation.inspection.tradeInRequest.productModel',
                 'acquisition.valuation.inspection.gradeAssessments',
-            ])->findOrFail($payoutId);
+            ])->lockForUpdate()->findOrFail($payoutId);
 
-            if ($payout->status === 'PAID_OUT') {
+            if ($payout->status === 'PAID_OUT' && $payout->device_unit_id &&
+                ($deviceData['payment_reference'] ?? null) === $payout->payment_reference &&
+                ($deviceData['preparation_token'] ?? null) === $payout->preparation_token &&
+                (int)($deviceData['amount'] ?? 0) === (int)$payout->amount &&
+                $payout->prepared_by === $adminId &&
+                DeviceIdentifier::where('device_unit_id',$payout->device_unit_id)->where('serial_number',$deviceData['serial_number'] ?? '')->where('imei',$deviceData['imei'] ?? null)->exists()) {
+                return ['payout'=>$payout->fresh(),'trade_in_request'=>$trade,'device_unit'=>DeviceUnit::findOrFail($payout->device_unit_id),'is_duplicate'=>true];
+            }
+            if ($payout->status !== 'PROCESSING' || $payout->prepared_by !== $adminId || !$payout->beneficiary ||
+                !filled($deviceData['preparation_token'] ?? null) || !hash_equals((string)$payout->preparation_token,(string)$deviceData['preparation_token']) ||
+                blank($deviceData['payment_reference'] ?? null) || blank($deviceData['serial_number'] ?? null) || (int)($deviceData['amount'] ?? 0) !== (int)$payout->amount ||
+                !in_array($deviceData['recipient_confirmed'] ?? null,[true,1,'1'],true) || !in_array($deviceData['transfer_confirmed'] ?? null,[true,1,'1'],true)) {
                 throw ValidationException::withMessages([
-                    'payout' => ['Khoản chi này đã được thanh toán trước đó.'],
+                    'payout' => ['Cần khóa thông tin nhận tiền, xác nhận đúng người nhận và giao dịch đã chuyển thành công trước khi ghi nhận chi trả.'],
                 ]);
             }
 
+            if (Payout::where('payment_reference',$deviceData['payment_reference'])->where('payout_id','!=',$payoutId)->exists()) throw ValidationException::withMessages(['payment_reference'=>['Mã giao dịch đã được dùng cho khoản chi khác.']]);
+            if (DeviceIdentifier::where('serial_number',$deviceData['serial_number'])->exists() || (!empty($deviceData['imei']) && DeviceIdentifier::where('imei',$deviceData['imei'])->exists())) throw ValidationException::withMessages(['serial_number'=>['Serial hoặc IMEI đã được nhập kho. Kiểm tra lại thiết bị.']]);
+
+            $accepted = $payout->acquisition?->valuation;
+            $latestId = $trade?->valuations()->orderByDesc('revision_number')->value('valuation_id');
+            if (! $trade || $trade->status !== 'ACCEPTED' || $accepted->status !== 'ACCEPTED' || $latestId !== $accepted->valuation_id || (int) $payout->amount !== (int) $accepted->final_price) {
+                throw ValidationException::withMessages(['payout' => ['Khoản chi phải khớp báo giá mới nhất đã được chủ thiết bị xác nhận.']]);
+            }
+
             // 1. Mark Payout PAID_OUT
-            $payout->update(['status' => 'PAID_OUT']);
+            $payout->update(['status' => 'PAID_OUT', 'payment_reference' => $deviceData['payment_reference'] ?? null, 'paid_at' => now(), 'approved_by' => $adminId]);
 
             // 2. Mark Acquisition COMPLETED
             $acquisition = $payout->acquisition;
@@ -328,6 +351,7 @@ class TradeInRepository implements TradeInRepositoryInterface
             $tradeInRequest = $acquisition?->valuation?->inspection?->tradeInRequest;
             if ($tradeInRequest) {
                 $tradeInRequest->update(['status' => 'PAID_OUT']);
+                DB::afterCommit(fn () => \App\Services\SupportRealtime::emit(new \App\Events\InspectionChatMessageSent($tradeInRequest->request_id)));
             }
 
             // 4. Create new DeviceUnit into inventory (IN_STOCK)
@@ -336,10 +360,13 @@ class TradeInRepository implements TradeInRepositoryInterface
                 'ownership_status' => 'COMPANY',
                 'physical_status' => 'IN_STOCK',
             ]);
+            $payout->update(['device_unit_id'=>$deviceUnit->device_unit_id]);
+            app(\App\Services\TradeInPayoutService::class)->event($trade,$adminId,'PAYMENT_RECONCILED','Quản trị viên xác nhận đã chuyển đúng khoản chi và lưu mã đối soát ngân hàng.',$payout);
+            app(\App\Services\LogisticsService::class)->recordTrackingEvent($trade, 'PAID_OUT', 'Đã chi trả tiền thu mua', 'Đã đối soát khoản chi theo báo giá được người bán xác nhận.');
 
             // 5. Create DeviceIdentifier
             $serialNumber = $deviceData['serial_number'] ?? ('SN-'.strtoupper(Str::random(10)));
-            $imei = $deviceData['imei'] ?? ('IMEI-'.mt_rand(100000000000000, 999999999999999));
+            $imei = $deviceData['imei'] ?? null;
             $identifier = DeviceIdentifier::create([
                 'device_unit_id' => $deviceUnit->device_unit_id,
                 'serial_number' => $serialNumber,

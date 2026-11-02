@@ -313,16 +313,23 @@ class C2BTradeInWorkflowTest extends TestCase
             ]);
 
         // Step 5: Admin approves Payout -> PAID_OUT -> onboards DeviceUnit into inventory (IN_STOCK)
+        $this->withAuth($buyerToken)->putJson("/api/buyer/trade-in/{$requestId}/payout-details",[
+            'expected_version'=>0,'bank_bin'=>'970436','account_number'=>'1234567890','account_name'=>'SELLER TEST','confirmed'=>true,
+        ])->assertOk();
+        $prepared=$this->withAuth($adminToken)->postJson("/api/admin/payouts/{$payout->payout_id}/prepare",[
+            'details_version'=>1,'amount'=>11500000,'confirmed'=>true,
+        ])->assertOk()->json('data');
         $approveRes = $this->withAuth($adminToken)
             ->postJson("/api/admin/payouts/{$payout->payout_id}/approve", [
                 'serial_number' => 'SN-C2B-998877',
                 'imei' => '359123456789012',
+                'amount'=>11500000,'preparation_token'=>$prepared['preparation_token'],'payment_reference'=>'C2B-BANK-TEST-001','recipient_confirmed'=>true,'transfer_confirmed'=>true,
             ]);
 
         $approveRes->assertStatus(200)
             ->assertJson([
                 'success' => true,
-                'message' => 'Duyệt chi tiền thu mua và nhập kho thiết bị thành công.',
+                'message' => 'Đã ghi nhận giao dịch chi trả được đối soát và nhập kho thiết bị.',
                 'data' => [
                     'payout' => [
                         'status' => 'PAID_OUT',

@@ -16,24 +16,33 @@ class LogisticsService
 {
     // Hình thức nhận hàng (Pickup Methods)
     public const DELIVERY_DOOR_TO_DOOR = 'DOOR_TO_DOOR_PICKUP';
+
     public const DELIVERY_DROP_OFF = 'DROP_OFF';
 
     // Trạng thái vận đơn (Real-time Tracking Timeline)
     public const STATUS_PICKUP_SCHEDULED = 'PICKUP_SCHEDULED';
+
     public const STATUS_IN_TRANSIT = 'IN_TRANSIT';
+
     public const STATUS_WAREHOUSE_RECEIVED = 'WAREHOUSE_RECEIVED';
+    public const STATUS_WAREHOUSE_ARRIVED = 'WAREHOUSE_ARRIVED';
+
     public const STATUS_IN_INSPECTION = 'IN_INSPECTION';
+
     public const STATUS_FINAL_QUOTE_PENDING = 'FINAL_QUOTE_PENDING';
 
     // Trạng thái vận đơn trả hàng ngược (Shopee Reverse Logistics)
     public const STATUS_RETURN_PENDING = 'RETURN_PENDING';
+
     public const STATUS_RETURN_IN_TRANSIT = 'RETURN_IN_TRANSIT';
+
     public const STATUS_RETURNED = 'RETURNED';
 
     public const STATUS_METADATA = [
+        self::STATUS_WAREHOUSE_ARRIVED => ['title'=>'GHN đã giao kiện đến kho','description'=>'Chờ nhân viên kho kiểm tra niêm phong, đối chiếu thiết bị và xác nhận tiếp nhận.'],
         self::STATUS_PICKUP_SCHEDULED => [
-            'title' => 'Đã lên lịch lấy hàng',
-            'description' => 'Shipper ReLoop đã tiếp nhận đơn và hẹn giờ đến tận nhà lấy máy.',
+            'title' => 'Đã tiếp nhận yêu cầu giao nhận',
+            'description' => 'ReLoop kiểm tra thông tin và xác nhận lịch hoặc điểm tiếp nhận thiết bị.',
         ],
         self::STATUS_IN_TRANSIT => [
             'title' => 'Đang vận chuyển',
@@ -70,7 +79,7 @@ class LogisticsService
      */
     public function generateTrackingCode(string $prefix = 'RLT-SP-'): string
     {
-        return $prefix . strtoupper(Str::random(6));
+        return $prefix.strtoupper(Str::random(6));
     }
 
     /**
@@ -78,7 +87,7 @@ class LogisticsService
      */
     public function generateReverseTrackingCode(): string
     {
-        return 'RLT-REV-' . strtoupper(Str::random(6));
+        return 'RLT-REV-'.strtoupper(Str::random(6));
     }
 
     /**
@@ -102,10 +111,10 @@ class LogisticsService
         $this->recordTrackingEvent(
             $tradeInRequest,
             $status,
-            self::STATUS_METADATA[$status]['title'],
+            $deliveryMethod === self::DELIVERY_DROP_OFF ? 'Chờ bàn giao tại điểm nhận' : 'Chờ xác nhận lịch lấy máy',
             $deliveryMethod === self::DELIVERY_DOOR_TO_DOOR
-                ? 'Shipper ReLoop đã lên lịch đến tận nơi nhận máy tại: ' . $tradeInRequest->pickup_address
-                : 'Khách hàng đã chọn tự gửi máy tại điểm giao dịch bưu cục ReLoop Drop-off Point.'
+                ? 'Khách đề nghị lấy máy tại: '.$tradeInRequest->pickup_address.'. Nhân viên sẽ xác nhận lịch trước khi bàn giao.'
+                : 'Khách chọn tự gửi thiết bị. Vui lòng xác nhận điểm tiếp nhận với ReLoop trước khi gửi.'
         );
 
         return $tradeInRequest;
@@ -123,7 +132,7 @@ class LogisticsService
     ): TradeInTracking {
         $meta = self::STATUS_METADATA[$status] ?? [
             'title' => $status,
-            'description' => 'Cập nhật trạng thái logistics: ' . $status,
+            'description' => 'Cập nhật trạng thái logistics: '.$status,
         ];
 
         return TradeInTracking::create([
@@ -148,6 +157,17 @@ class LogisticsService
     ): TradeInRequest {
         return DB::transaction(function () use ($tradeInRequest, $newStatus, $note, $location) {
             $tradeInRequest->update(['logistics_status' => $newStatus]);
+
+            if (in_array($newStatus, [self::STATUS_RETURN_IN_TRANSIT, self::STATUS_RETURNED], true)) {
+                $tradeInRequest->reverseShipment?->update(array_filter([
+                    'status' => $newStatus,
+                    'shipped_at' => $newStatus === self::STATUS_RETURN_IN_TRANSIT ? now() : null,
+                    'delivered_at' => $newStatus === self::STATUS_RETURNED ? now() : null,
+                ]));
+                if ($newStatus === self::STATUS_RETURNED) {
+                    CustodyRecord::where('request_id', $tradeInRequest->request_id)->latest()->first()?->update(['holder_type' => 'CUSTOMER', 'status' => 'RETURNED']);
+                }
+            }
 
             $this->recordTrackingEvent(
                 $tradeInRequest,
@@ -175,6 +195,7 @@ class LogisticsService
                 }
             }
 
+            DB::afterCommit(fn () => SupportRealtime::emit(new \App\Events\InspectionChatMessageSent($tradeInRequest->request_id)));
             return $tradeInRequest->fresh();
         });
     }
@@ -185,9 +206,10 @@ class LogisticsService
     public function processReverseLogistics(
         TradeInRequest $tradeInRequest,
         Valuation $valuation,
-        ?string $rejectionReason = null
+        ?string $rejectionReason = null,
+        array $returnDetails = []
     ): ReverseShipment {
-        return DB::transaction(function () use ($tradeInRequest, $valuation, $rejectionReason) {
+        return DB::transaction(function () use ($tradeInRequest, $valuation, $rejectionReason, $returnDetails) {
             $reason = $rejectionReason ?: 'Khách hàng từ chối mức báo giá thẩm định cuối cùng.';
             $reverseTrackingCode = $this->generateReverseTrackingCode();
 
@@ -205,11 +227,11 @@ class LogisticsService
             }
 
             // 2. Tạo đơn trả hàng ngược ReverseShipment
-            $returnAddress = $tradeInRequest->pickup_address
+            $returnAddress = ($returnDetails['return_address'] ?? null) ?: $tradeInRequest->pickup_address
                 ?: ($tradeInRequest->user?->address ?: 'Địa chỉ đăng ký của khách hàng');
-            $recipientName = $tradeInRequest->pickup_contact_name
+            $recipientName = ($returnDetails['return_contact_name'] ?? null) ?: $tradeInRequest->pickup_contact_name
                 ?: ($tradeInRequest->user?->full_name ?: 'Khách hàng');
-            $recipientPhone = $tradeInRequest->pickup_contact_phone
+            $recipientPhone = ($returnDetails['return_contact_phone'] ?? null) ?: $tradeInRequest->pickup_contact_phone
                 ?: ($tradeInRequest->user?->phone ?: '0900000000');
 
             $auditNote = sprintf(
@@ -225,7 +247,7 @@ class LogisticsService
                 'request_id' => $tradeInRequest->request_id,
                 'valuation_id' => $valuation->valuation_id,
                 'tracking_code' => $reverseTrackingCode,
-                'carrier_name' => 'Shopee Xpress / ReLoop Reverse Express',
+                'carrier_name' => 'ReLoop Logistics',
                 'recipient_name' => $recipientName,
                 'recipient_phone' => $recipientPhone,
                 'return_address' => $returnAddress,
@@ -241,7 +263,7 @@ class LogisticsService
                 $tradeInRequest,
                 self::STATUS_RETURN_PENDING,
                 'Đã tạo đơn trả hàng ngược về khách hàng',
-                "Đơn hoàn trả máy {$reverseTrackingCode} đã được khởi tạo qua Shopee Xpress / ReLoop Logistics. Địa chỉ nhận: {$returnAddress}."
+                "Đã tạo hồ sơ chuyển hoàn nội bộ {$reverseTrackingCode}. Bộ phận vận hành sẽ bố trí giao trả đến: {$returnAddress}."
             );
 
             return $reverseShipment;
@@ -265,7 +287,7 @@ class LogisticsService
                 $tradeIn = $reverseShipment->tradeInRequest;
             } else {
                 throw ValidationException::withMessages([
-                    'tracking' => ['Không tìm thấy thông tin vận đơn hoặc yêu cầu thu mua với mã: ' . $identifier],
+                    'tracking' => ['Không tìm thấy thông tin vận đơn hoặc yêu cầu thu mua với mã: '.$identifier],
                 ]);
             }
         }
@@ -284,7 +306,7 @@ class LogisticsService
             'request_id' => $tradeIn->request_id,
             'tracking_code' => $tradeIn->tracking_code,
             'delivery_method' => $tradeIn->delivery_method,
-            'current_status' => $tradeIn->logistics_status,
+            'current_status' => $tradeIn->status === 'PAID_OUT' ? 'PAID_OUT' : $tradeIn->logistics_status,
             'pickup_address' => $tradeIn->pickup_address,
             'pickup_contact_name' => $tradeIn->pickup_contact_name,
             'pickup_contact_phone' => $tradeIn->pickup_contact_phone,

@@ -1,5 +1,85 @@
 # ReLoop Tech - Nền Tảng Thương Mại Điện Tử Tuần Hoàn (Circular E-Commerce)
 
+## Chạy giao diện Next.js
+
+Giao diện dùng tông **trắng sứ – đen mực – cam** và font tiếng Việt Be Vietnam Pro tự lưu trong dự án. Xem [bảng màu, responsive và kiểm tra giao diện](docs/frontend-visual-system.md).
+
+### Sản phẩm mẫu để kiểm thử
+
+```bash
+docker compose exec -T app php artisan db:seed --class=DemoProductSeeder
+```
+
+Seeder dành cho local/testing, thêm 8 niêm yết có nhãn **Mẫu test**: 2 iPhone 13, Galaxy S23, iPhone 12 lỗi Face ID, iPad Air 4, Galaxy Tab S7, MacBook Air M1 và Canon EOS M50. Mỗi thiết bị có serial `RLT-DEMO-001` đến `008`, hộ chiếu và checklist theo danh mục. Giá/tình trạng là giả lập, ảnh chỉ minh họa; xem [danh sách và cách test](docs/demo-products.md).
+
+Chạy lại không tạo trùng, không đặt lại hàng đã bán/giữ chỗ và không sửa tài khoản hay dữ liệu cũ. Seeder này chạy riêng, không tự thêm hàng mẫu vào mọi lần seed mặc định.
+
+### Chat, đánh giá và khiếu nại
+
+- Chat khách ↔ kỹ thuật viên nằm trong theo dõi thu mua; nhân viên phân công qua `/operations/trade-in`.
+- `/reviews`: đánh giá thiết bị đã nhận; `/admin/reviews`: duyệt và phản hồi đánh giá.
+- `/support/cases`: khiếu nại B2C/C2B riêng; `/admin/disputes`: đối soát bằng chứng và xử lý; `/operations/disputes`: hồ sơ kỹ thuật viên liên quan.
+- `/wallet`: lịch sử bồi thường và đổi voucher vào số dư nội bộ.
+
+Xem [hướng dẫn tính năng, Reverb và kiểm thử](docs/community-support.md). Docker bổ sung dịch vụ `reverb` tại cổng local 8085. Mở **http://127.0.0.1:3000** khi chạy local.
+
+Admin có thể [điều chỉnh và phát hành lại báo giá thu mua](docs/trade-in-quote-revisions.md) tại `/operations/trade-in`. Mỗi phiên bản lưu giá, người phát hành, lý do và thời hạn; khách xác nhận đúng phiên bản mới nhất trước khi tạo khoản chi. Chat dùng để trao đổi, không tự chốt giá.
+
+### Đăng ký, thu mua và trả hàng
+
+- `/orders`: **Hủy đơn hàng** cho đơn chưa thanh toán; đơn đã thanh toán/đang giao gửi yêu cầu xét duyệt. Admin xử lý tại chi tiết `/admin/orders/{id}` và lọc yêu cầu hủy trong danh sách đơn. Xem [quy trình hủy tham khảo Shopee](docs/order-cancellations.md).
+
+- `/register`: tạo tài khoản khách hàng và đăng nhập sau khi đăng ký thành công.
+- `/trade-in`: khai tình trạng, nhận giá sơ bộ và gửi yêu cầu thu mua.
+- `/trade-in/requests`: theo dõi yêu cầu, xem biên bản/giá kiểm định, chấp nhận bán hoặc xác nhận địa chỉ nhận lại máy.
+- `/orders`: chọn thiết bị thuộc đơn đã thanh toán để gửi yêu cầu trả hàng/hoàn tiền.
+- `/returns`: theo dõi xét duyệt, chọn lấy tại nhà/tự gửi, xem tiến trình và mã đối soát hoàn tiền.
+- `/admin/returns`: quản trị viên xét duyệt bằng chứng, cập nhật nhận hàng và ghi nhận giao dịch hoàn tiền đã thực hiện.
+- `/operations/trade-in`: quản trị viên/kỹ thuật viên xác nhận giao nhận, nhập kết quả kiểm định và phát hành giá chính thức.
+- `/support`: hướng dẫn cho khách hàng.
+
+Các API tra cứu giao nhận yêu cầu đăng nhập và chỉ trả hồ sơ cho chủ yêu cầu hoặc nhân viên có quyền.
+Các API cập nhật giao nhận (kể cả đường dẫn cũ `/trade-in/{id}/logistics-status`) yêu cầu vai trò quản trị/kỹ thuật viên.
+
+Áp dụng migration mới trước khi sử dụng trả hàng sau mua:
+
+```bash
+docker compose exec app php artisan migrate
+```
+
+Xem [ghi chép tham khảo Adorama, KEH và Shopee](docs/reference-research.md) để biết cách áp dụng quy trình và phạm vi tích hợp vận chuyển/thanh toán.
+
+Backend Laravel và frontend Next.js chạy riêng:
+
+```bash
+docker compose up -d
+npm install
+npm run next:dev
+```
+
+Mở **http://localhost:3000** để sử dụng cửa hàng. Cổng **8000** dành cho Laravel/API.
+Next.js chuyển tiếp `/api/*` tới `API_PROXY_TARGET` (mặc định `http://127.0.0.1:8000`),
+nên trình duyệt gọi API cùng nguồn với frontend. Sau khi thay cấu hình, khởi động lại Next.js.
+
+Đăng nhập tài khoản đã seed `buyer@reloop.vn` / `12345678` để dùng giỏ hàng, đặt hàng và thu cũ.
+Danh sách sản phẩm lấy từ database; nếu chưa có listing `ACTIVE`, cửa hàng hiển thị trạng thái trống.
+Sản phẩm cần được kiểm định và niêm yết qua API quản trị. Giao diện không tự tạo sản phẩm mẫu.
+Đặt hàng tạo đơn thật ở trạng thái chờ thanh toán; việc tích hợp cổng thanh toán thực tế là phần riêng.
+
+```bash
+npm run typecheck
+npm run next:build
+npm run build
+docker compose exec app php artisan test
+```
+
+`npm run build` tạo tài nguyên Vite cho Laravel; `npm run next:build` build cửa hàng Next.js.
+Các kiểm thử PHP sử dụng SQLite trong bộ nhớ theo `phpunit.xml`.
+
+Khi frontend đang chạy, `npm run test:frontend` kiểm tra thao tác trong Chrome headless
+với dữ liệu API mô phỏng, không thay đổi MySQL. Đặt `CHROME_PATH` nếu Chrome không nằm
+ở vị trí mặc định; đặt `FRONTEND_URL` nếu frontend chạy ở cổng khác.
+
 > **Hệ sinh thái B2C Bán máy điện tử đã kiểm định (Certified Pre-Owned) & C2B Thu mua máy cũ (Trade-in)**
 
 ---
@@ -615,3 +695,43 @@ php artisan test
 
 ## 17. Bản Quyền & Giấy Phép
 Dự án được xây dựng và phát triển dưới giấy phép mã nguồn mở [MIT License](LICENSE).
+
+Quy trình tìm kiếm, checkout có địa chỉ/email, COD, QR, đối soát và cấu hình hộp thư local được ghi tại [docs/checkout-and-payments.md](docs/checkout-and-payments.md). Hộp thư thử nghiệm: http://127.0.0.1:8025.
+
+Chọn hạng/so sánh máy, tư vấn nhân viên, biên tập bài viết, nguồn giá sơ bộ và trò chơi thưởng: [docs/discovery-advice-and-learning.md](docs/discovery-advice-and-learning.md). Tài liệu phân biệt rõ trợ lý tra cứu hiện tại với RAG vector + LLM chưa cấu hình.
+
+Chuyên mục kiến thức theo cấu trúc KEH, danh mục/thẻ, ảnh biên tập, email xác nhận/hủy đăng ký và hướng dẫn so sánh: [docs/journal-and-comparison.md](docs/journal-and-comparison.md).
+
+Trang chủ và cửa hàng riêng, menu nhiều cột, bộ lọc lưu theo URL: [docs/home-shop-and-navigation.md](docs/home-shop-and-navigation.md).
+
+Chatbot RAG có nguồn, Gemini/OpenAI/Ollama, tra cứu đơn riêng và chuyển nhân viên: [docs/assistant-and-rag.md](docs/assistant-and-rag.md). Khi chưa có key hoặc model lỗi, trợ lý dùng chế độ tra cứu có nguồn.
+
+Khảo sát tích hợp vận chuyển GHN/GHTK, phí checkout, vận đơn, callback, COD và chuyển hoàn: [docs/carrier-integration-proposal.md](docs/carrier-integration-proposal.md). Tích hợp GHN staging đã có riêng tại [docs/ghn-staging-integration.md](docs/ghn-staging-integration.md); không gọi shipper thật.
+
+## Chi trả thu mua cho người bán
+
+Xem [quy trình tham khảo KEH và chi trả tại Việt Nam](docs/trade-in-payouts-keh.md). Người bán bổ sung tài khoản nhận tiền trong hồ sơ thu mua. Admin mở `/admin/payouts`, khóa người nhận để tạo VietQR, chuyển khoản thực tế bằng app ngân hàng rồi ghi nhận mã giao dịch và serial để nhập kho. Tạo QR chưa xác nhận đã chuyển tiền; route `/approve` cũ cũng yêu cầu đầy đủ dữ liệu đối soát.
+
+Kiểm tra giao diện hai phía bằng `npm run test:payouts` với dữ liệu riêng được dọn sau khi thử. Không thực hiện chuyển khoản thật trong bài test.
+
+## GHN staging cho đồ án
+
+Checkout chọn địa chỉ hai cấp, tính phí qua API GHN staging, áp voucher/ví; admin cân đo, tạo/in/hủy vận đơn và khách theo dõi tiến độ. Có webhook và job dự phòng trong container scheduler, chỉ đọc trạng thái staging. Xem [cấu hình và quy trình GHN](docs/ghn-staging-integration.md).
+
+Chạy `docker compose up -d scheduler` cho đồng bộ định kỳ, `npm run test:ghn` cho bài kiểm thử dùng GHN staging thật. Không dùng token production; gateway không có máy chủ giao hàng live. GHN thử nghiệm độc lập với SePay Live: chọn COD để test không chuyển tiền.
+
+## Vận chuyển thu mua C2B tham chiếu KEH
+
+Đã bổ sung GHN staging cho hai chiều khách → kho và kho → khách sau khi từ chối báo giá. Khách xác nhận địa chỉ trong hồ sơ; admin tính phí, tạo/in/đồng bộ/hủy vận đơn tại khu vận hành. Kho xác nhận đúng thiết bị sau khi GHN giao kiện mới kiểm định. Cả hai chiều COD=0, không tự chi trả thu mua và không gọi shipper thật. Dùng chung webhook GHN hiện có.
+
+Xem [căn cứ KEH, chính sách và hướng dẫn C2B](docs/c2b-ghn-keh.md). Kiểm thử trình duyệt: `npm run test:c2b-shipping`.
+
+## Hậu mãi B2C tham khảo Shopee
+
+Đã nối GHN staging cho hàng khách gửi trả, tách hãng giao kiện → kho nhận → kiểm tra serial/IMEI → hoàn tiền. Có hạn trả hàng, gia hạn, bổ sung bằng chứng, nhận tiền ngân hàng được mã hóa, QR riêng cho admin và hoàn phần ví đúng nguồn. Đơn hủy dùng cùng quy trình người nhận/đối soát. Có yêu cầu chuyển hoàn GHN cho đơn đang vận chuyển ở trạng thái hãng cho phép.
+
+Xem [quy trình, căn cứ Shopee, chính sách và cách kiểm thử](docs/customer-after-sales-shopee.md). Khách vào `/orders` hoặc `/returns`; admin vào `/admin/returns` và `/admin/orders`. Dùng chung webhook GHN đã cấu hình. Tiền ngân hàng do admin chuyển thực tế rồi xác nhận, chưa có API tự chuyển tiền. Kiểm thử staging: `npm run test:after-sales`; không chuyển tiền ngân hàng trong bài test.
+
+## Nhập catalog từ CSV
+
+Trang quản trị: `/admin/imports`. Hỗ trợ xem trước CSV 28 cột, cảnh báo từng dòng, lưu catalog nguồn, cập nhật không tạo trùng và tạo mẫu demo local/testing. Lô v2 đã nhập gồm 500 bản ghi nguồn và 282 máy demo đủ điều kiện. Chi tiết trong [docs/catalog-import.md](docs/catalog-import.md).

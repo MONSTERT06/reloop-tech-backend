@@ -82,11 +82,13 @@ class AdminService
     }
 
     /**
-     * Approve payout, transfer funds to seller and onboard new DeviceUnit into stock.
+     * Record an admin-verified bank transfer and onboard the purchased device.
      */
     public function approvePayout(string $payoutId, string $adminId, array $deviceData = []): array
     {
-        return $this->tradeInRepository->approvePayout($payoutId, $adminId, $deviceData);
+        $result = $this->tradeInRepository->approvePayout($payoutId, $adminId, $deviceData);
+        app(TradeInPayoutMailService::class)->send($payoutId,true);
+        return $result;
     }
 
     /**

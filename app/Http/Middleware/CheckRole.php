@@ -38,6 +38,12 @@ class CheckRole
         }
 
         $upperUserRoles = array_map('strtoupper', $userRoleCodes);
+        if ($user->status !== 'ACTIVE') {
+            return $this->errorResponse('Tài khoản đã bị khóa.', null, Response::HTTP_FORBIDDEN);
+        }
+        if ($roles === ['BUYER'] && array_intersect(['ADMIN', 'INSPECTOR'], $upperUserRoles)) {
+            return $this->errorResponse('Tài khoản nhân viên sử dụng khu quản trị. Vui lòng dùng tài khoản khách hàng để mua bán.', null, Response::HTTP_FORBIDDEN);
+        }
         $hasAccess = false;
 
         foreach ($roles as $role) {

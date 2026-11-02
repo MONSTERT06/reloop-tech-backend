@@ -51,6 +51,6 @@ class Inspection extends Model
 
     public function latestValuation(): HasOne
     {
-        return $this->hasOne(Valuation::class, 'inspection_id', 'inspection_id')->latestOfMany();
+        return $this->hasOne(Valuation::class, 'inspection_id', 'inspection_id')->latestOfMany('revision_number');
     }
 }

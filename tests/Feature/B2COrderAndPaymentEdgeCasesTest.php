@@ -28,6 +28,7 @@ class B2COrderAndPaymentEdgeCasesTest extends TestCase
     {
         parent::setUp();
         $this->seed(InitMasterDataSeeder::class);
+        config(['checkout.shipping.STANDARD.fee' => 0]);
     }
 
     private function authenticate(string $email, string $password = '12345678'): string
@@ -153,7 +154,7 @@ class B2COrderAndPaymentEdgeCasesTest extends TestCase
         // 2. Buyer checkouts
         $checkoutRes = $this->withAuth($buyerToken)
             ->postJson('/api/buyer/checkout', [
-                'listing_ids' => [$listingId],
+                ...$this->checkoutDetails(), 'listing_ids' => [$listingId],
             ]);
 
         $checkoutRes->assertStatus(201);
@@ -171,7 +172,7 @@ class B2COrderAndPaymentEdgeCasesTest extends TestCase
         // 3. Buyer initiates payment
         $payRes = $this->withAuth($buyerToken)
             ->postJson("/api/v1/buyer/orders/{$orderId}/pay", [
-                'provider' => 'MOMO',
+                'provider' => 'SANDBOX',
             ]);
 
         $payRes->assertStatus(201)
@@ -180,7 +181,7 @@ class B2COrderAndPaymentEdgeCasesTest extends TestCase
                 'message' => 'Khởi tạo giao dịch thanh toán thành công.',
                 'data' => [
                     'order_id' => $orderId,
-                    'provider' => 'MOMO',
+                    'provider' => 'SANDBOX',
                 ],
             ]);
 
@@ -254,7 +255,7 @@ class B2COrderAndPaymentEdgeCasesTest extends TestCase
 
         $checkoutRes = $this->withAuth($buyerToken)
             ->postJson('/api/buyer/checkout', [
-                'listing_ids' => [$listingId],
+                ...$this->checkoutDetails(), 'listing_ids' => [$listingId],
             ]);
         $orderId = $checkoutRes->json('data.order_id');
 
@@ -331,12 +332,12 @@ class B2COrderAndPaymentEdgeCasesTest extends TestCase
 
         // 1. First buyer checkouts and initiates payment
         $checkoutRes = $this->withAuth($firstBuyerToken)
-            ->postJson('/api/buyer/checkout', ['listing_ids' => [$listingId]]);
+            ->postJson('/api/buyer/checkout', [...$this->checkoutDetails(), 'listing_ids' => [$listingId]]);
         $checkoutRes->assertStatus(201);
         $firstOrderId = $checkoutRes->json('data.order_id');
 
         $payRes = $this->withAuth($firstBuyerToken)
-            ->postJson("/api/v1/buyer/orders/{$firstOrderId}/pay", ['provider' => 'MOMO']);
+            ->postJson("/api/v1/buyer/orders/{$firstOrderId}/pay", ['provider' => 'SANDBOX']);
         $payRes->assertStatus(201);
         $firstTxnCode = $payRes->json('data.transaction_code');
 
@@ -345,13 +346,13 @@ class B2COrderAndPaymentEdgeCasesTest extends TestCase
 
         // 3. Second buyer arrives, reserves and buys the released listing
         $secondCheckoutRes = $this->withAuth($secondBuyerToken)
-            ->postJson('/api/buyer/checkout', ['listing_ids' => [$listingId]]);
+            ->postJson('/api/buyer/checkout', [...$this->checkoutDetails(), 'listing_ids' => [$listingId]]);
         $secondCheckoutRes->assertStatus(201);
         $secondOrderId = $secondCheckoutRes->json('data.order_id');
 
         // Second buyer pays immediately on time
         $secondPayRes = $this->withAuth($secondBuyerToken)
-            ->postJson("/api/v1/buyer/orders/{$secondOrderId}/pay", ['provider' => 'MOMO']);
+            ->postJson("/api/v1/buyer/orders/{$secondOrderId}/pay", ['provider' => 'SANDBOX']);
         $secondTxnCode = $secondPayRes->json('data.transaction_code');
 
         $this->flushHeaders();

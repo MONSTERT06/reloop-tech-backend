@@ -103,7 +103,8 @@ class InspectorController extends Controller
         $valuation = $this->inspectorService->issueValuation(
             $inspectionId,
             (float) $data['final_price'],
-            $data['valid_hours'] ?? 48
+            $data['valid_hours'] ?? 48,
+            $request->user()->user_id
         );
 
         return $this->successResponse($valuation, 'Định giá máy thành công (Hiệu lực: 48 giờ).', 201);

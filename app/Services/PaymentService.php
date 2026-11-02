@@ -44,6 +44,8 @@ class PaymentService
      */
     public function handleCallback(array $payload): array
     {
-        return $this->orderRepository->processPaymentCallback($payload);
+        $result = $this->orderRepository->processPaymentCallback($payload);
+        if (($result['order_status'] ?? null) === 'PAID' && ($result['payment_status'] ?? null) === 'PAID') app(OrderMailService::class)->send($result['order_id'], true);
+        return $result;
     }
 }

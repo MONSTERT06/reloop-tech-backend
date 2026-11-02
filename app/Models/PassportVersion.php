@@ -51,7 +51,8 @@ class PassportVersion extends Model
 
     public function getGradeCodeAttribute(): ?string
     {
-        return $this->snapshot_data['grade_code'] ?? $this->snapshot_data['grade'] ?? null;
+        $grade = $this->snapshot_data['grade_code'] ?? $this->snapshot_data['grade'] ?? null;
+        return !$grade || $grade === 'UNKNOWN' ? (GradingPolicy::fromSourceCondition($this->snapshot_data['condition_label_source'] ?? null) ?? $grade) : $grade;
     }
 
     public function getGradeLabelVnAttribute(): ?string

@@ -23,12 +23,26 @@ class Valuation extends Model
         'final_price',
         'expired_at',
         'status',
+        'request_id', 'revision_number', 'previous_valuation_id', 'issued_by', 'issuer_name', 'revision_reason',
     ];
 
     protected $casts = [
         'final_price' => 'decimal:0',
         'expired_at' => 'datetime',
+        'revision_number' => 'integer',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (Valuation $quote) {
+            $inspection = Inspection::findOrFail($quote->inspection_id);
+            $quote->request_id = $inspection->request_id;
+            $quote->revision_number ??= ((int) static::where('request_id', $quote->request_id)->max('revision_number')) + 1;
+            $quote->issued_by ??= $inspection->inspector_id;
+            $quote->issuer_name ??= User::find($quote->issued_by)?->full_name;
+            $quote->revision_reason ??= 'Báo giá sau kiểm định.';
+        });
+    }
 
     public function inspection(): BelongsTo
     {

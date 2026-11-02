@@ -35,6 +35,11 @@ class OrderItem extends Model
         'specs_snapshot' => 'array',
     ];
 
+    public function getProductNameAttribute(?string $value): ?string
+    {
+        return $value === null ? null : preg_replace('/\s*[·—–-]\s*(?:Demo|Mẫu test)\s*$/iu', '', $value);
+    }
+
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class, 'order_id', 'order_id');

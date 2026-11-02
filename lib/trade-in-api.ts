@@ -1,12 +1,14 @@
 /**
  * ReLoop Tech - Trade-in API Client
- * Tương thích trực tiếp với Laravel Backend tại http://localhost:8000/api/v1
+ * Gọi Laravel qua API proxy cùng nguồn của Next.js.
  * Routes tham chiếu:
  * - POST /api/v1/trade-in/estimate (TradeInRequestController@estimate)
  * - POST /api/v1/trade-in/submit   (TradeInRequestController@submit)
  */
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+import { getAccessToken } from "./api-client";
+
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "/api").replace(/\/$/, "");
 
 export interface EstimatePayload {
   model_id: number;
@@ -24,11 +26,13 @@ export interface SubmitTradeInPayload extends EstimatePayload {
 }
 
 export async function fetchTradeInEstimate(payload: EstimatePayload) {
-  const response = await fetch(`${API_BASE_URL}/trade-in/estimate`, {
+  const token = getAccessToken();
+  const response = await fetch(`${API_BASE_URL}/v1/trade-in/estimate`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify(payload),
   });
@@ -41,7 +45,7 @@ export async function fetchTradeInEstimate(payload: EstimatePayload) {
   return response.json();
 }
 
-export async function submitTradeInRequest(payload: SubmitTradeInPayload, token?: string) {
+export async function submitTradeInRequest(payload: SubmitTradeInPayload, token = getAccessToken()) {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json",
@@ -51,7 +55,7 @@ export async function submitTradeInRequest(payload: SubmitTradeInPayload, token?
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}/trade-in/submit`, {
+  const response = await fetch(`${API_BASE_URL}/v1/trade-in/submit`, {
     method: "POST",
     headers,
     body: JSON.stringify(payload),

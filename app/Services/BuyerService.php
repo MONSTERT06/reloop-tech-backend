@@ -109,9 +109,11 @@ class BuyerService
         return $this->tradeInRepository->createTradeInRequest($userId, $data);
     }
 
-    public function respondToTradeIn(string $userId, string $identifier, string $decision, ?string $reason = null): array
+    public function respondToTradeIn(string $userId, string $identifier, string $decision, ?string $reason = null, array $returnDetails = [], ?string $expectedValuationId = null): array
     {
-        return $this->tradeInRepository->respondToValuation($identifier, $decision, $userId, $reason);
+        $result = $this->tradeInRepository->respondToValuation($identifier, $decision, $userId, $reason, $returnDetails, $expectedValuationId);
+        if (isset($result['payout'])) app(TradeInPayoutMailService::class)->send($result['payout']->payout_id);
+        return $result;
     }
 
     public function getTradeInDetail(string $userId, string $requestId): TradeInRequest

@@ -7,7 +7,6 @@ use App\Models\GradingPolicy;
 use App\Models\ProductModel;
 use App\Models\QuoteDecision;
 use App\Models\ReverseShipment;
-use App\Models\TradeInRequest;
 use App\Models\TradeInTracking;
 use App\Services\LogisticsService;
 use Database\Seeders\InitMasterDataSeeder;
@@ -45,7 +44,7 @@ class C2BLogisticsAndReverseShipmentTest extends TestCase
         $this->flushHeaders();
         app('auth')->forgetGuards();
 
-        return $this->withHeader('Authorization', 'Bearer ' . $token);
+        return $this->withHeader('Authorization', 'Bearer '.$token);
     }
 
     /**
@@ -103,7 +102,7 @@ class C2BLogisticsAndReverseShipmentTest extends TestCase
         ]);
 
         // 2. Shipper cập nhật lộ trình: IN_TRANSIT -> WAREHOUSE_RECEIVED
-        $transitRes = $this->withAuth($buyerToken)
+        $transitRes = $this->withAuth($inspectorToken)
             ->postJson("/api/v1/trade-in/{$requestId}/logistics-status", [
                 'status' => LogisticsService::STATUS_IN_TRANSIT,
                 'note' => 'Shipper đã lấy máy thành công, đang trên đường về kho thẩm định',
@@ -111,7 +110,7 @@ class C2BLogisticsAndReverseShipmentTest extends TestCase
             ]);
         $transitRes->assertStatus(200);
 
-        $warehouseRes = $this->withAuth($buyerToken)
+        $warehouseRes = $this->withAuth($inspectorToken)
             ->postJson("/api/v1/trade-in/{$requestId}/logistics-status", [
                 'status' => LogisticsService::STATUS_WAREHOUSE_RECEIVED,
                 'note' => 'Kiện hàng đã nhập kho ReLoop Hub an toàn, niêm phong nguyên vẹn',

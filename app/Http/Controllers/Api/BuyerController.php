@@ -100,15 +100,12 @@ class BuyerController extends Controller
      * Checkout items in cart or direct listing checkout.
      * POST /api/buyer/checkout
      */
-    public function checkout(Request $request): JsonResponse
+    public function checkout(\App\Http\Requests\CheckoutRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            'listing_ids' => 'required|array|min:1',
-            'listing_ids.*' => 'required|uuid|exists:listings,listing_id',
-        ]);
+        $data = $request->validated();
 
         try {
-            $order = $this->buyerService->checkout($request->user()->user_id, $data['listing_ids']);
+            $order = app(\App\Services\CheckoutService::class)->create($request->user(), $data);
         } catch (ValidationException $exception) {
             if (isset($exception->errors()['reservation'])) {
                 return $this->errorResponse(
@@ -131,6 +128,7 @@ class BuyerController extends Controller
     public function orders(Request $request): JsonResponse
     {
         $orders = $this->buyerService->getOrders($request->user()->user_id);
+        $orders->each(fn ($order) => $order->setAttribute('return_policy', app(\App\Services\OrderReturnService::class)->policy($order)));
 
         return $this->successResponse($orders, 'Lấy lịch sử đơn hàng thành công.');
     }
@@ -142,7 +140,7 @@ class BuyerController extends Controller
     public function payOrder(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
-            'provider' => 'nullable|string|in:MOMO,VNPAY,BANKING,momo,vnpay,banking',
+            'provider' => 'nullable|string|in:SANDBOX,BANKING,MOMO,VNPAY,momo,vnpay,banking',
         ]);
 
         $provider = strtoupper($data['provider'] ?? 'MOMO');
@@ -185,9 +183,10 @@ class BuyerController extends Controller
     {
         $data = $request->validate([
             'decision' => 'required|string|in:ACCEPT,REJECT,accept,reject',
+            'valuation_id' => 'nullable|uuid',
         ]);
 
-        $result = $this->buyerService->respondToTradeIn($request->user()->user_id, $id, strtoupper($data['decision']));
+        $result = $this->buyerService->respondToTradeIn($request->user()->user_id, $id, strtoupper($data['decision']), null, [], $data['valuation_id'] ?? null);
 
         return $this->successResponse($result, 'Phản hồi báo giá thu mua thành công.');
     }

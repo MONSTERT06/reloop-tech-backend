@@ -1,5 +1,8 @@
 * text=auto eol=lf
 
+# Preserve crawl exports byte-for-byte, including BOM, line endings and hashes.
+*.csv -text
+
 *.blade.php diff=html
 *.css diff=css
 *.html diff=html

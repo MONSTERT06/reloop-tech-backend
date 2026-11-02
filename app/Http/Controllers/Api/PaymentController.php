@@ -20,7 +20,7 @@ class PaymentController extends Controller
     public function createPaymentUrl(Request $request, string $id): JsonResponse
     {
         $data = $request->validate([
-            'provider' => 'nullable|string|in:MOMO,VNPAY,BANKING,momo,vnpay,banking',
+            'provider' => 'nullable|string|in:SANDBOX,MOMO,VNPAY,BANKING,momo,vnpay,banking',
         ]);
 
         $provider = strtoupper($data['provider'] ?? 'MOMO');
@@ -35,6 +35,16 @@ class PaymentController extends Controller
      */
     public function callback(Request $request): JsonResponse
     {
+        // No client can mark an order paid on a deployed store without a signed gateway event.
+        $isBank = \App\Models\PaymentTransaction::where('provider', 'BANKING')->where(function ($query) use ($request) {
+            $query->where('transaction_code', $request->input('transaction_code'))->orWhere('transaction_id', $request->input('transaction_id'));
+            if ($request->filled('order_id')) $query->orWhereHas('payment', fn ($q) => $q->where('order_id', $request->input('order_id')));
+        })->exists();
+        if (! \App\Services\CheckoutService::sandbox() || $isBank) {
+            $secret = config('checkout.webhook_secret');
+            abort_unless($secret && hash_equals(hash_hmac('sha256', $request->getContent(), $secret), (string) $request->header('X-ReLoop-Signature')), 403);
+            $request->validate(['amount' => 'required|numeric|min:1']);
+        }
         $payload = $request->all();
 
         // Extract idempotency key from header or body if available
