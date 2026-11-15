@@ -7,5 +7,6 @@ class AssistantThread extends Model {
     protected $hidden=['guest_hash'];
     protected $casts=['expires_at'=>'datetime'];
     public function messages(){return $this->hasMany(AssistantMessage::class,'thread_id');}
+    public function agentActions(){return $this->hasMany(AssistantAgentAction::class,'thread_id');}
     public function prunable(){return static::where('expires_at','<',now());}
 }

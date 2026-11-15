@@ -65,6 +65,7 @@ Route::prefix('assistant')->group(function () {
     Route::delete('/threads/{id}',[\App\Http\Controllers\Api\AssistantChatController::class,'destroy'])->whereUuid('id');
     Route::post('/threads/{id}/messages',[\App\Http\Controllers\Api\AssistantChatController::class,'send'])->whereUuid('id')->middleware('throttle:20,1,assistant-send:');
     Route::post('/threads/{id}/messages/{message}/feedback',[\App\Http\Controllers\Api\AssistantChatController::class,'feedback'])->whereUuid('id')->whereNumber('message')->middleware('throttle:30,1,assistant-feedback:');
+    Route::post('/threads/{id}/actions/{action}/execute',[\App\Http\Controllers\Api\AssistantChatController::class,'executeAction'])->whereUuid(['id','action'])->middleware(['auth:sanctum','role:BUYER','throttle:5,1,assistant-action:']);
     Route::post('/threads/{id}/handoff',[\App\Http\Controllers\Api\AssistantChatController::class,'handoff'])->whereUuid('id')->middleware(['auth:sanctum','role:BUYER','throttle:5,1,assistant-handoff:']);
     Route::post('/threads/{id}/claim',[\App\Http\Controllers\Api\AssistantChatController::class,'claim'])->whereUuid('id')->middleware(['auth:sanctum','role:BUYER']);
 });

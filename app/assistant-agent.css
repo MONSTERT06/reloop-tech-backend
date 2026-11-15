@@ -1,0 +1,71 @@
+.assistant-agent-action {
+  margin-top: 14px;
+  padding: 15px;
+  border: 1px solid var(--brand-primary);
+  border-radius: 6px;
+  background: #fffaf7;
+}
+
+.assistant-agent-action > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--brand-primary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .55px;
+}
+
+.assistant-agent-action h4 {
+  margin-top: 11px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.assistant-agent-action p,
+.assistant-agent-action small {
+  display: block;
+  margin-top: 7px;
+  line-height: 1.7;
+}
+
+.assistant-agent-action small {
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+.assistant-agent-action button,
+.assistant-agent-action > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 13px;
+  min-height: 38px;
+  padding: 8px 13px;
+  border-radius: 4px;
+  background: var(--brand-primary);
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.assistant-agent-action button:disabled {
+  opacity: .55;
+}
+
+.assistant-agent-action.status-completed {
+  border-color: #147a50;
+  background: #f4fbf7;
+}
+
+.assistant-agent-action.status-completed > div {
+  color: #147a50;
+}
+
+.assistant-agent-action.status-failed,
+.assistant-agent-action.status-expired,
+.assistant-agent-action.status-cancelled {
+  border-color: var(--line-strong);
+  background: var(--surface-tint);
+}

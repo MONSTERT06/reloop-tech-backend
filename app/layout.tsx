@@ -11,6 +11,7 @@ import "./journal.css";
 import "./storefront.css";
 import "./home-feedback.css";
 import "./assistant.css";
+import "./assistant-agent.css";
 import "./vouchers.css";
 import "./payouts.css";
 import "./shipping.css";

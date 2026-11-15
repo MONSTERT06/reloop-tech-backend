@@ -19,6 +19,7 @@
 /public/hot
 /public/storage
 .next/
+.vercel/
 out/
 *.tsbuildinfo
 /storage/*.key
@@ -27,3 +28,4 @@ out/
 Homestead.json
 Homestead.yaml
 Thumbs.db
+.env*
