@@ -46,7 +46,7 @@ class BuyerService
     public function addToCart(string $userId, string $listingId): void
     {
         $cart = $this->orderRepository->getOrCreateCart($userId);
-        $listing = Listing::findOrFail($listingId);
+        $listing = Listing::customerCatalog()->findOrFail($listingId);
 
         if ($listing->status !== 'ACTIVE') {
             throw ValidationException::withMessages(['listing' => ['Sản phẩm hiện không khả dụng để thêm vào giỏ hàng.']]);
@@ -69,10 +69,10 @@ class BuyerService
     public function checkout(string $userId, array $listingIds): Order
     {
         $this->orderRepository->releaseExpiredReservations();
-        $listings = Listing::whereIn('listing_id', $listingIds)->get();
+        $listings = Listing::customerCatalog()->whereIn('listing_id', $listingIds)->get();
 
-        if ($listings->isEmpty()) {
-            throw ValidationException::withMessages(['listings' => ['Danh sách sản phẩm thanh toán trống.']]);
+        if ($listings->isEmpty() || $listings->count() !== count(array_unique($listingIds))) {
+            throw ValidationException::withMessages(['listings' => ['Danh sách có sản phẩm không còn thuộc cửa hàng ReLoop.']]);
         }
 
         $totalAmount = $listings->sum('price');

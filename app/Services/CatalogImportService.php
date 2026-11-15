@@ -71,7 +71,7 @@ class CatalogImportService
             if ($offerIds!==null) $ids = array_values(array_intersect($ids,$offerIds));
             $created = []; $skipped = 0;
             foreach (CatalogSourceOffer::whereIn('id',$ids)->orderBy('id')->lockForUpdate()->get() as $offer) {
-                if ($offer->needs_review || !$offer->model_id || $offer->availability!=='IN_STOCK' || $offer->demo_listing_id) { $skipped++; continue; }
+                if ($offer->category === 'Máy ảnh' || $offer->needs_review || !$offer->model_id || $offer->availability!=='IN_STOCK' || $offer->demo_listing_id) { $skipped++; continue; }
                 $data = $offer->payload;
                 $device = DeviceUnit::create(['model_id'=>$offer->model_id,'ownership_status'=>'COMPANY','physical_status'=>'IN_STOCK']);
                 $cycle = LifecycleCycle::create(['device_unit_id'=>$device->device_unit_id,'cycle_number'=>1,'current_stage'=>'IN_STOCK']);

@@ -50,6 +50,7 @@ class AssistantAgentTest extends TestCase
         $response = $this->getJson('/api/assistant/config')->assertOk()->assertJsonPath('data.agent_enabled', true);
         $tools = collect($response->json('data.tools'));
         $this->assertSame('CONFIRMATION_REQUIRED', $tools->firstWhere('name', 'orders.request_cancellation')['access']);
+        $this->assertContains('So sánh điện thoại dưới 10 triệu', $response->json('data.quick_replies'));
         $response->assertJsonMissingPath('data.api_key');
     }
 

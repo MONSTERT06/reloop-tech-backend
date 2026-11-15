@@ -88,8 +88,8 @@ class AssistantCatalog
 
     public function search(array $filters,?string $contextId=null): array
     {
-        $query=Listing::with(['deviceUnit.productModel.brand','deviceUnit.productModel.category','passportVersion'])->where('status','ACTIVE');
-        if($contextId)$query=Listing::with(['deviceUnit.productModel.brand','deviceUnit.productModel.category','passportVersion'])->whereIn('status',['ACTIVE','RESERVED'])->whereKey($contextId);
+        $query=Listing::with(['deviceUnit.productModel.brand','deviceUnit.productModel.category','passportVersion'])->customerCatalog()->where('status','ACTIVE');
+        if($contextId)$query=Listing::with(['deviceUnit.productModel.brand','deviceUnit.productModel.category','passportVersion'])->customerCatalog()->whereIn('status',['ACTIVE','RESERVED'])->whereKey($contextId);
         foreach(['brands','excluded_brands'] as $field)if(!empty($filters[$field])) {
             $ids=Brand::all()->filter(fn($b)=>in_array($this->fold($b->name),array_map(fn($v)=>$this->fold($v),$filters[$field]),true))->pluck('brand_id');
             $query->whereHas('deviceUnit.productModel',fn($q)=>$field==='brands'?$q->whereIn('brand_id',$ids):$q->whereNotIn('brand_id',$ids));

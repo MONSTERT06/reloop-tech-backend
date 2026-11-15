@@ -22,7 +22,7 @@ class DiscoveryController extends Controller
     public function start(Request $r)
     {
         $d=$r->validate(['listing_id'=>'nullable|uuid|exists:listings,listing_id']);
-        if (!empty($d['listing_id'])) abort_unless(Listing::whereKey($d['listing_id'])->whereIn('status',['ACTIVE','RESERVED'])->exists(), 422, 'Máy hiện không còn được niêm yết.');
+        if (!empty($d['listing_id'])) abort_unless(Listing::customerCatalog()->whereKey($d['listing_id'])->whereIn('status',['ACTIVE','RESERVED'])->exists(), 422, 'Máy hiện không còn được niêm yết.');
         $row=DB::transaction(function () use ($r,$d) { User::whereKey($r->user()->user_id)->lockForUpdate()->firstOrFail(); return AdviceConversation::firstOrCreate(['user_id'=>$r->user()->user_id,'listing_id'=>$d['listing_id']??null,'status'=>'OPEN']); });
         return $this->successResponse($row);
     }
@@ -42,7 +42,7 @@ class DiscoveryController extends Controller
     public function assistant(Request $r, string $id)
     {
         $d=$r->validate(['question'=>'required|string|min:3|max:600']);
-        $listing=Listing::with('passportVersion')->whereIn('status',['ACTIVE','RESERVED'])->findOrFail($id);
+        $listing=Listing::with('passportVersion')->customerCatalog()->whereIn('status',['ACTIVE','RESERVED'])->findOrFail($id);
         $fold=fn($text)=>Str::lower(Str::ascii($text)); $terms=collect(explode(' ', $fold($d['question'])))->filter(fn($word)=>strlen($word)>=3)->unique();
         $chunks=collect();
         foreach ($listing->device_passport_tab['checklist'] ?? [] as $row) $chunks->push(['title'=>'Hồ sơ '.$listing->title, 'text'=>$row['component_name'].': '.$row['status'].' — '.$row['note'], 'url'=>'/products/'.$id.'#device-passport', 'version'=>$listing->passport_version_id]);

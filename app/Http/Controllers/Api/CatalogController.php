@@ -25,14 +25,14 @@ class CatalogController extends Controller
     public function show(string $listingId): JsonResponse
     {
         $listing = Listing::with(['deviceUnit.productModel.brand', 'deviceUnit.productModel.category', 'passportVersion'])
-            ->whereIn('status', ['ACTIVE', 'RESERVED'])->findOrFail($listingId);
+            ->customerCatalog()->whereIn('status', ['ACTIVE', 'RESERVED'])->findOrFail($listingId);
 
         return $this->successResponse($this->present($listing));
     }
 
     public function models(): JsonResponse
     {
-        return $this->successResponse(ProductModel::orderBy('model_name')->get(['model_id', 'model_name']));
+        return $this->successResponse(ProductModel::whereHas('category', fn ($query) => $query->whereNotIn('name', ['Máy ảnh', 'Camera']))->orderBy('model_name')->get(['model_id', 'model_name']));
     }
 
     private function present(Listing $listing): array

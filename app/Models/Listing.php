@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -37,6 +38,13 @@ class Listing extends Model
         'grade_label_vn',
         'device_passport_tab',
     ];
+
+    public function scopeCustomerCatalog(Builder $query): Builder
+    {
+        return $query->whereHas('deviceUnit.productModel.category', fn (Builder $category) =>
+            $category->whereNotIn('name', ['Máy ảnh', 'Camera'])
+        );
+    }
 
     public function getGradeCodeAttribute(): string
     {

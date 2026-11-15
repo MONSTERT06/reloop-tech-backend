@@ -32,7 +32,7 @@ class CatalogRepository implements CatalogRepositoryInterface
             'deviceUnit.productModel.brand',
             'deviceUnit.productModel.category',
             'passportVersion',
-        ])->where('status', 'ACTIVE')->latest()->get();
+        ])->customerCatalog()->where('status', 'ACTIVE')->latest()->get();
     }
 
     public function findListingById(string $listingId): ?Listing
@@ -41,6 +41,6 @@ class CatalogRepository implements CatalogRepositoryInterface
             'deviceUnit.productModel.brand',
             'deviceUnit.productModel.category',
             'passportVersion',
-        ])->find($listingId);
+        ])->customerCatalog()->find($listingId);
     }
 }

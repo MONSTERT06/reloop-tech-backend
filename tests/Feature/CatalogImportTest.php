@@ -100,7 +100,8 @@ class CatalogImportTest extends TestCase
     public function test_demo_skips_out_of_stock_and_review_and_has_no_fake_inspection_or_imei(): void
     {
         $batch=$this->preview([$this->row(),$this->row(['source_product_id'=>'out','source_variant_id'=>'124','availability_source'=>'OUT_OF_STOCK']),
-            $this->row(['source_product_id'=>'mixed','source_variant_id'=>'125','category'=>'Laptop','title'=>'Zenbook ROG Cũ Đẹp','storage_gb'=>''])]);
+            $this->row(['source_product_id'=>'mixed','source_variant_id'=>'125','category'=>'Laptop','title'=>'Zenbook ROG Cũ Đẹp','storage_gb'=>'']),
+            $this->row(['source_product_id'=>'camera','source_variant_id'=>'126','category'=>'Máy ảnh','brand'=>'Canon','model_name'=>'EOS M50','title'=>'Canon EOS M50'])]);
         $service=app(CatalogImportService::class);$service->commit($batch->id,$batch->sha256);
         $path='/api/admin/workspace/imports/'.$batch->id.'/demos';
         $this->postJson($path,['confirm'=>true])->assertOk()->assertJsonPath('data.created',1);
@@ -108,6 +109,7 @@ class CatalogImportTest extends TestCase
         $listing=Listing::firstOrFail();$snapshot=$listing->passportVersion->snapshot_data;
         $this->assertSame('GRADE_A',$listing->grade_code);$this->assertTrue($snapshot['is_demo']);$this->assertSame(0.125,$snapshot['specs']['storage_gb']);
         $this->assertDatabaseHas('device_passports',['status'=>'DRAFT']);$this->assertDatabaseCount('device_identifiers',0);
+        $this->assertDatabaseHas('catalog_source_offers',['category'=>'Máy ảnh','demo_listing_id'=>null]);
         $this->assertNull($snapshot['checklist'][0]['pass_status']);
         $this->getJson('/api/catalog/listings/'.$listing->listing_id)->assertOk()->assertJsonPath('data.is_demo',true)->assertJsonPath('data.grade_code','GRADE_A')->assertJsonPath('data.specs.storage_gb',0.125);
     }
