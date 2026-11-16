@@ -34,6 +34,7 @@ export default function ProductDetailPage() {
   }, [id]);
 
   async function buy(checkout: boolean) {
+    if (!listing || listing.purchasable === false || listing.status !== "ACTIVE") return;
     if (!getAccessToken()) { router.push(loginUrl(returnTo)); return; }
     setPending(true); setError(null);
     try {
@@ -60,8 +61,8 @@ export default function ProductDetailPage() {
           <p className="product-detail-sku">Mã sản phẩm: {listing.listing_id.slice(0, 8).toUpperCase()}</p>
           <dl className="product-detail-facts"><div><dt>Phân hạng</dt><dd>{listing.grade_label_vn}</dd></div>{listing.source_condition&&<div><dt>Ngoại hình</dt><dd>{listing.source_condition}</dd></div>}<div><dt>Model</dt><dd>{listing.device_unit?.product_model?.model_name || listing.title}</dd></div></dl>
           <p className="product-detail-price">{money(listing.price)}</p>
-          <p className="product-detail-stock">{listing.status === "ACTIVE" ? "Đang niêm yết · Sẵn sàng đặt hàng" : "Thiết bị đang được giữ chỗ"}</p>
-          <ProductOptions listing={listing}/><div className="product-detail-buy">{staff ? <Link className="btn-primary" href="/admin/products">Quản lý sản phẩm</Link> : <><button disabled={pending || listing.status !== "ACTIVE"} onClick={() => buy(false)} className="btn-primary">{pending ? "Đang xử lý…" : added ? "Đã thêm vào giỏ" : "Thêm vào giỏ"}</button><button disabled={pending || listing.status !== "ACTIVE"} onClick={() => buy(true)} className="btn-secondary">Mua ngay</button></>}</div>
+          <p className="product-detail-stock">{listing.stock_label || (listing.status === "ACTIVE" ? "Đang niêm yết · Sẵn sàng đặt hàng" : "Thiết bị đang được giữ chỗ")}</p>
+          <ProductOptions listing={listing}/><div className="product-detail-buy">{staff ? <Link className="btn-primary" href="/admin/products">Quản lý sản phẩm</Link> : <><button disabled={pending || listing.purchasable === false || listing.status !== "ACTIVE"} onClick={() => buy(false)} className="btn-primary">{listing.purchasable === false ? (listing.stock_label || "Chưa thể đặt hàng") : pending ? "Đang xử lý…" : added ? "Đã thêm vào giỏ" : "Thêm vào giỏ"}</button><button disabled={pending || listing.purchasable === false || listing.status !== "ACTIVE"} onClick={() => buy(true)} className="btn-secondary">{listing.purchasable === false ? "Chưa thể mua" : "Mua ngay"}</button></>}</div>
           <CompareButton id={id}/>{listing.description && <p className="product-description">{listing.description}</p>}
           {added && <Link href="/cart" className="store-text-link mt-4">Xem giỏ hàng →</Link>}
           <div className="product-detail-notes"><h2>Phân hạng & tình trạng</h2><p>{listing.device_passport_tab.grade_badge.criteria || "Xem thông tin từng hạng mục trong hồ sơ sản phẩm."}</p><a href="#device-passport" className="store-text-link">Xem hồ sơ thiết bị<ChevronRight size={13} /></a></div>
@@ -74,7 +75,7 @@ export default function ProductDetailPage() {
         <div className="passport-table-wrap"><table className="passport-table"><thead><tr><th scope="col">Hạng mục</th><th scope="col">Kết quả</th><th scope="col">Ghi chú</th></tr></thead><tbody>{listing.device_passport_tab.checklist.map((item, index) => <tr key={index}><th scope="row">{item.component_name}</th><td className={item.status === "PASS" ? "text-emerald-800" : "text-amber-800"}>{item.status === "PASS" ? "Đạt" : item.status === "REPLACED" ? "Đã thay thế" : item.status === "OBSERVED" ? "Đã ghi nhận" : item.status === "UNKNOWN" ? "Chờ cập nhật" : "Cần lưu ý"}</td><td>{item.note}</td></tr>)}</tbody></table></div>
       </section>
       {listing.source_specs && Object.keys(listing.source_specs).length > 0 && <section className="product-passport"><h2>Thông số kỹ thuật</h2><p>Thông số theo model và cấu hình sản phẩm.</p><div className="passport-table-wrap"><table className="passport-table"><tbody>{Object.entries(listing.source_specs).map(([key,value]) => <tr key={key}><th scope="row">{key}</th><td>{String(value)}</td></tr>)}</tbody></table></div></section>}
-      <PassportLookup id={id}/><ListingReviews listingId={id} /><HelpCard listingId={id}/><Recommendations listing={listing}/>
+      {listing.catalog_origin !== "source" && <><PassportLookup id={id}/><ListingReviews listingId={id} /></>}<HelpCard listingId={listing.purchasable === false ? undefined : id}/><Recommendations listing={listing}/>
     </>}
   </main>;
 }

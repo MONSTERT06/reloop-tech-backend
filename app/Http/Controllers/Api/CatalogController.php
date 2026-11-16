@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Listing;
+use App\Models\{CatalogImport, CatalogSourceOffer, GradingPolicy, Listing};
 use App\Models\ProductModel;
 use App\Services\BuyerService;
 use Illuminate\Http\JsonResponse;
@@ -18,6 +18,21 @@ class CatalogController extends Controller
     public function index(BuyerService $buyerService): JsonResponse
     {
         $listings = $buyerService->getMarketplaceListings();
+        $batch = $this->publishedBatch();
+
+        if ($batch) {
+            $active = $listings->keyBy('listing_id');
+            $products = $batch->rows()->with('offer')->whereIn('status', ['READY', 'REVIEW'])
+                ->whereNotNull('offer_id')->orderBy('row_number')->get()
+                ->map(function ($row) use ($active) {
+                    $offer = $row->offer;
+                    $listing = $offer?->demo_listing_id ? $active->get($offer->demo_listing_id) : null;
+
+                    return $listing ? $this->present($listing) : ($offer ? $this->presentOffer($offer) : null);
+                })->filter()->values();
+
+            return $this->successResponse($products);
+        }
 
         return $this->successResponse($listings->map(fn (Listing $listing) => $this->present($listing)));
     }
@@ -25,9 +40,15 @@ class CatalogController extends Controller
     public function show(string $listingId): JsonResponse
     {
         $listing = Listing::with(['deviceUnit.productModel.brand', 'deviceUnit.productModel.category', 'passportVersion'])
-            ->customerCatalog()->whereIn('status', ['ACTIVE', 'RESERVED'])->findOrFail($listingId);
+            ->customerCatalog()->whereIn('status', ['ACTIVE', 'RESERVED'])->find($listingId);
 
-        return $this->successResponse($this->present($listing));
+        if ($listing) return $this->successResponse($this->present($listing));
+
+        $batch = $this->publishedBatch();
+        $offer = $batch?->rows()->where('offer_id', $listingId)->whereIn('status', ['READY', 'REVIEW'])->first()?->offer;
+        abort_unless($offer && !in_array($offer->category, ['Máy ảnh', 'Camera'], true), 404);
+
+        return $this->successResponse($this->presentOffer($offer));
     }
 
     public function models(): JsonResponse
@@ -49,6 +70,10 @@ class CatalogController extends Controller
             'title' => $listing->title,
             'price' => $listing->price,
             'status' => $listing->status,
+            'purchasable' => $listing->status === 'ACTIVE',
+            'catalog_origin' => 'inventory',
+            'availability_source' => 'IN_STOCK',
+            'stock_label' => $listing->status === 'ACTIVE' ? 'Còn hàng tại ReLoop' : 'Đang được giữ chỗ',
             'grade_code' => $listing->grade_code,
             'grade_label_vn' => $listing->grade_label_vn,
             'image_url' => $listing->image_url ?? $listing->passportVersion?->snapshot_data['image_url'] ?? null,
@@ -66,6 +91,71 @@ class CatalogController extends Controller
                 'brand' => ['name' => $model->brand?->name],
                 'category' => ['name' => $model->category?->name],
             ] : null],
+        ];
+    }
+
+    private function publishedBatch(): ?CatalogImport
+    {
+        return CatalogImport::where('status', 'COMMITTED')
+            ->where('summary->total', 500)
+            ->orderByDesc('committed_at')->orderByDesc('created_at')->first();
+    }
+
+    private function presentOffer(CatalogSourceOffer $offer): array
+    {
+        $data = $offer->payload ?? [];
+        $condition = $data['condition_label_source'] ?? null;
+        $gradeCode = GradingPolicy::fromSourceCondition($condition) ?? 'UNKNOWN';
+        $grade = GradingPolicy::detailsFor($gradeCode);
+        $primary = $data['image_url'] ?? null;
+        $gallery = collect([$primary, ...(is_array($data['gallery_urls_json'] ?? null) ? $data['gallery_urls_json'] : [])])
+            ->filter(fn ($url) => is_string($url) && preg_match('~^https?://~i', $url))->unique()->values()->all();
+        $sourceAvailable = $offer->availability === 'IN_STOCK';
+
+        return [
+            'listing_id' => $offer->id,
+            'title' => $offer->title,
+            'price' => $data['price_vnd'] ?? 0,
+            'status' => $sourceAvailable ? 'CATALOG_ONLY' : 'OUT_OF_STOCK',
+            'purchasable' => false,
+            'catalog_origin' => 'source',
+            'availability_source' => $offer->availability,
+            'stock_label' => $sourceAvailable ? 'Chưa nhập kho ReLoop' : 'Hết hàng',
+            'grade_code' => $gradeCode,
+            'grade_label_vn' => $grade['grade_label_vn'] ?? 'Đã qua sử dụng',
+            'image_url' => $primary,
+            'gallery_urls' => $gallery,
+            'description' => $data['description_text'] ?: 'Thông tin catalog tham khảo từ nguồn tại thời điểm thu thập. Sản phẩm chưa có tồn kho ReLoop để đặt hàng.',
+            'is_demo' => false,
+            'source_condition' => $condition,
+            'source_specs' => is_array($data['specs_json'] ?? null) ? $data['specs_json'] : [],
+            'model_id' => $offer->model_id,
+            'specs' => [
+                'ram_gb' => $offer->ram_gb === null ? null : (float) $offer->ram_gb,
+                'storage_gb' => $offer->storage_gb === null ? null : (float) $offer->storage_gb,
+                'color' => $data['color'] ?: null,
+            ],
+            'accessories' => $data['accessories_text_source'] ?: null,
+            'device_passport_tab' => [
+                'grade_badge' => [
+                    'grade_code' => $gradeCode,
+                    'grade_label_vn' => $grade['grade_label_vn'] ?? 'Đã qua sử dụng',
+                    'grade_label_international' => $grade['grade_label_international'] ?? 'Pre-owned',
+                    'badge_text' => $grade['grade_label_vn'] ?? 'Đã qua sử dụng',
+                    'criteria' => $grade['criteria'] ?? null,
+                ],
+                'checklist' => [
+                    ['component_name' => 'Ngoại hình nguồn', 'status' => 'OBSERVED', 'note' => $condition ?: 'Nguồn chưa công bố nhãn ngoại hình.'],
+                    ['component_name' => 'Kiểm định ReLoop', 'status' => 'UNKNOWN', 'note' => 'Chưa nhập kho nên chưa có kết quả kiểm định từng chiếc máy.'],
+                ],
+                'passport_code' => 'CAT-'.strtoupper(substr($offer->id, 0, 8)),
+                'verified_at' => null,
+            ],
+            'device_unit' => ['product_model' => [
+                'model_name' => $data['model_name'] ?? $offer->title,
+                'brand' => ['name' => $offer->brand],
+                'category' => ['name' => $offer->category],
+            ]],
         ];
     }
 }

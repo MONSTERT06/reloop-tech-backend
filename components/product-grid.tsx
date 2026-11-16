@@ -18,6 +18,8 @@ export function ProductGrid({ products }: { products: Listing[] }) {
   const [error, setError] = useState<unknown>(null);
 
   async function add(id: string) {
+    const item = products.find(product => product.listing_id === id);
+    if (!item || item.purchasable === false || item.status !== "ACTIVE") return;
     if (!getAccessToken()) { router.push(loginUrl("/shop")); return; }
     setPending(previous => ({ ...previous, [id]: true }));
     setError(null);
@@ -31,7 +33,7 @@ export function ProductGrid({ products }: { products: Listing[] }) {
   return <>
     <ShopNotice error={error} returnTo="/" />
     <div className="retail-product-grid">
-      {products.map(item => <article key={item.listing_id} className="retail-product">
+      {products.map(item => { const canBuy = item.purchasable !== false && item.status === "ACTIVE"; return <article key={item.listing_id} className="retail-product">
         <Link href={`/products/${item.listing_id}`}>
           <div className="retail-product-image"><DeviceArt name={item.title} imageUrl={item.image_url} /></div>
           <p className="retail-product-condition">{item.grade_label_vn}</p>
@@ -40,8 +42,8 @@ export function ProductGrid({ products }: { products: Listing[] }) {
           <p className="retail-product-price">{money(item.price)}</p>
           <p className="retail-product-reference">Mã máy: {item.listing_id.slice(0, 8).toUpperCase()}</p>
         </Link>
-        {staff ? <Link href="/admin/products" className="store-text-link mt-4">Quản lý sản phẩm →</Link> : <button onClick={() => add(item.listing_id)} disabled={pending[item.listing_id]}>{added[item.listing_id] && <Check size={13} />}{pending[item.listing_id] ? "Đang thêm…" : added[item.listing_id] ? "Đã thêm vào giỏ" : "Thêm vào giỏ"}</button>}
-      <Link href={`/compare?add=${item.listing_id}`} className="product-compare-link">So sánh với máy khác →</Link></article>)}
+        {staff ? <Link href="/admin/products" className="store-text-link mt-4">Quản lý sản phẩm →</Link> : <button onClick={() => add(item.listing_id)} disabled={!canBuy || pending[item.listing_id]}>{canBuy && added[item.listing_id] && <Check size={13} />}{!canBuy ? (item.stock_label || "Chưa thể đặt hàng") : pending[item.listing_id] ? "Đang thêm…" : added[item.listing_id] ? "Đã thêm vào giỏ" : "Thêm vào giỏ"}</button>}
+      <Link href={`/compare?add=${item.listing_id}`} className="product-compare-link">So sánh với máy khác →</Link></article>})}
     </div>
   </>;
 }

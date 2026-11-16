@@ -148,6 +148,39 @@ class CatalogImportTest extends TestCase
         $this->getJson('/api/admin/workspace/source-offers?review=1')->assertOk()->assertJsonPath('data.total',2);
     }
 
+    public function test_no_camera_500_dataset_can_be_staged_and_committed_completely(): void
+    {
+        $file=base_path('products-reloop-500-no-camera.csv');
+        $actor=$this->admin();
+        $service=app(CatalogImportService::class);
+        $batch=$service->preview(file_get_contents($file),basename($file),$actor->user_id);
+
+        $this->assertSame(500,$batch->summary['total']);
+        $this->assertSame(0,$batch->summary['invalid']);
+        $this->assertSame(500,$batch->summary['ready']+$batch->summary['review']);
+        $this->assertSame(0,$batch->rows()->where('normalized_data->category','Máy ảnh')->count());
+
+        $service->commit($batch->id,$batch->sha256);
+
+        $this->assertDatabaseCount('catalog_source_offers',500);
+        $this->assertSame(280,CatalogSourceOffer::where('category','Điện thoại')->count());
+        $this->assertSame(120,CatalogSourceOffer::where('category','Laptop')->count());
+        $this->assertSame(100,CatalogSourceOffer::where('category','Máy tính bảng')->count());
+        $this->assertSame(314,CatalogSourceOffer::where('availability','IN_STOCK')->count());
+        $this->assertSame(186,CatalogSourceOffer::where('availability','OUT_OF_STOCK')->count());
+        $this->assertSame(0,CatalogSourceOffer::where('category','Máy ảnh')->count());
+        $this->assertDatabaseCount('device_units',0);
+        $this->assertDatabaseCount('listings',0);
+
+        $catalog=$this->getJson('/api/catalog/listings')->assertOk()->json('data');
+        $this->assertCount(500,$catalog);
+        $this->assertCount(500,array_filter($catalog,fn($item)=>$item['purchasable']===false));
+        $this->assertCount(186,array_filter($catalog,fn($item)=>$item['status']==='OUT_OF_STOCK'));
+        $this->assertCount(314,array_filter($catalog,fn($item)=>$item['status']==='CATALOG_ONLY'));
+        $this->getJson('/api/catalog/listings/'.$catalog[0]['listing_id'])
+            ->assertOk()->assertJsonPath('data.catalog_origin','source')->assertJsonPath('data.purchasable',false);
+    }
+
     public function test_imported_demo_can_be_purchased_with_an_immutable_decimal_spec_snapshot(): void
     {
         $batch=$this->preview([$this->row()]);$service=app(CatalogImportService::class);$service->commit($batch->id,$batch->sha256);
