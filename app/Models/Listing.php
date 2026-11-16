@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use App\Support\CatalogPassport;
 
 class Listing extends Model
 {
@@ -76,7 +77,7 @@ class Listing extends Model
         $gradeCode = $this->grade_code;
         $gradeDetails = GradingPolicy::detailsFor($gradeCode);
         $snapshot = $this->passportVersion?->snapshot_data ?? [];
-        $passportCode = $snapshot['device_passport_code'] ?? $snapshot['passport_code'] ?? $this->passportVersion?->passport_id ?? 'Chưa công bố';
+        $passportCode = $snapshot['device_passport_code'] ?? $snapshot['passport_code'] ?? ('PASS-'.strtoupper(substr(str_replace('-', '', (string) $this->listing_id), -8)));
 
         $tradeInRequestId = $snapshot['trade_in_request_id'] ?? null;
         $inspection = null;
@@ -86,12 +87,13 @@ class Listing extends Model
 
         $checklist = [];
         if (($snapshot['origin'] ?? '') === 'CRAWL_DEMO') {
-            $checklist = [
-                ['component_name'=>'Ngoại hình','status'=>'OBSERVED','pass_status'=>null,'is_original'=>null,'note'=>$snapshot['condition_label_source'] ?? 'Chưa công bố ghi chú ngoại hình.'],
-                ['component_name'=>'Chức năng & linh kiện','status'=>'UNKNOWN','pass_status'=>null,'is_original'=>null,'note'=>'Chưa công bố kết quả kiểm tra chi tiết. Liên hệ nhân viên để được xác nhận.'],
-                ['component_name'=>'Sức khỏe pin','status'=>'UNKNOWN','pass_status'=>null,'is_original'=>null,'note'=>'Chưa công bố số đo sức khỏe pin của chiếc máy này.'],
-                ['component_name'=>'Phụ kiện đi kèm','status'=>empty($snapshot['accessories'])?'UNKNOWN':'OBSERVED','pass_status'=>null,'is_original'=>null,'note'=>$snapshot['accessories'] ?? 'Liên hệ nhân viên để xác nhận phụ kiện đi kèm.'],
-            ];
+            $checklist = CatalogPassport::checklist(
+                $this->deviceUnit?->productModel?->category?->name,
+                $snapshot['condition_label_source'] ?? null,
+                is_array($snapshot['source_specs'] ?? null) ? $snapshot['source_specs'] : [],
+                is_array($snapshot['specs'] ?? null) ? $snapshot['specs'] : [],
+                is_string($snapshot['accessories'] ?? null) ? $snapshot['accessories'] : null,
+            );
         } elseif (($snapshot['origin'] ?? '') === 'DEMO') {
             $checklist = [['component_name'=>'Tình trạng thiết bị','status'=>'UNKNOWN','pass_status'=>null,'is_original'=>null,'note'=>'Liên hệ nhân viên để xác nhận thông tin kiểm tra và phụ kiện của chiếc máy.']];
         } elseif (!empty($snapshot['checklist']) && is_array($snapshot['checklist'])) {

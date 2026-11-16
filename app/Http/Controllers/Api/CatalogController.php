@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\{CatalogImport, CatalogSourceOffer, GradingPolicy, Listing};
 use App\Models\ProductModel;
 use App\Services\BuyerService;
+use App\Support\CatalogPassport;
 use Illuminate\Http\JsonResponse;
 
 class CatalogController extends Controller
@@ -67,6 +68,7 @@ class CatalogController extends Controller
 
         return [
             'listing_id' => $listing->listing_id,
+            'product_code' => $this->productCode('RLT', $listing->listing_id),
             'title' => $listing->title,
             'price' => $listing->price,
             'status' => $listing->status,
@@ -114,6 +116,7 @@ class CatalogController extends Controller
 
         return [
             'listing_id' => $offer->id,
+            'product_code' => $this->productCode('CAT', $offer->id),
             'title' => $offer->title,
             'price' => $data['price_vnd'] ?? 0,
             'status' => $sourceAvailable ? 'CATALOG_ONLY' : 'OUT_OF_STOCK',
@@ -144,11 +147,12 @@ class CatalogController extends Controller
                     'badge_text' => $grade['grade_label_vn'] ?? 'Đã qua sử dụng',
                     'criteria' => $grade['criteria'] ?? null,
                 ],
-                'checklist' => [
-                    ['component_name' => 'Ngoại hình nguồn', 'status' => 'OBSERVED', 'note' => $condition ?: 'Nguồn chưa công bố nhãn ngoại hình.'],
-                    ['component_name' => 'Kiểm định ReLoop', 'status' => 'UNKNOWN', 'note' => 'Chưa nhập kho nên chưa có kết quả kiểm định từng chiếc máy.'],
-                ],
-                'passport_code' => 'CAT-'.strtoupper(substr($offer->id, 0, 8)),
+                'checklist' => CatalogPassport::checklist($offer->category, $condition, $data['specs_json'] ?? [], [
+                    'ram_gb' => $offer->ram_gb,
+                    'storage_gb' => $offer->storage_gb,
+                    'color' => $data['color'] ?? null,
+                ], $data['accessories_text_source'] ?? null),
+                'passport_code' => $this->productCode('PASS-CAT', $offer->id),
                 'verified_at' => null,
             ],
             'device_unit' => ['product_model' => [
@@ -157,5 +161,10 @@ class CatalogController extends Controller
                 'category' => ['name' => $offer->category],
             ]],
         ];
+    }
+
+    private function productCode(string $prefix, string $id): string
+    {
+        return $prefix.'-'.strtoupper(substr(str_replace('-', '', $id), -8));
     }
 }

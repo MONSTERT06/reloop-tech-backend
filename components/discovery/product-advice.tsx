@@ -9,9 +9,9 @@ import { ProductGrid } from "../product-grid";
 import { ShopNotice } from "../shop-notice";
 
 export function HelpCard({ listingId }: { listingId?: string }) {
-  const [phone, setPhone] = useState("");
-  useEffect(() => { let active=true; apiRequest<{support_phone?: string}>("/store/settings").then(data=>{if(active)setPhone(data?.support_phone||"");}).catch(()=>{}); return()=>{active=false;}; },[]);
-  return <section className="discovery-help"><h2>Bạn cần tư vấn?</h2><p>Hỏi về tình trạng, pin, phụ kiện hoặc chọn máy phù hợp với ngân sách.</p><Link href={`/help/chat${listingId ? `?listing=${listingId}` : ""}`}><MessageSquare size={19}/>Nhắn nhân viên ReLoop</Link>{phone ? <a href={`tel:${phone.replace(/[^+0-9]/g,"")}`}><Phone size={19}/>Gọi {phone}</a> : <p className="discovery-small"><Phone size={16}/>Hotline chưa được cửa hàng công bố. Bạn có thể gửi tin nhắn.</p>}<small>Nhân viên trả lời khi tiếp nhận; trạng thái kết nối không đồng nghĩa đang có người trực.</small></section>;
+  const [phone, setPhone] = useState("1900 0000");
+  useEffect(() => { let active=true; apiRequest<{support_phone?: string}>("/store/settings").then(data=>{if(active)setPhone(data?.support_phone||"1900 0000");}).catch(()=>{}); return()=>{active=false;}; },[]);
+  return <section className="discovery-help"><h2>Bạn cần tư vấn?</h2><p>Hỏi về tình trạng, pin, phụ kiện hoặc chọn máy phù hợp với ngân sách.</p><Link href={`/help/chat${listingId ? `?listing=${listingId}` : ""}`}><MessageSquare size={19}/>Nhắn nhân viên ReLoop</Link><a href={`tel:${phone.replace(/[^+0-9]/g,"")}`}><Phone size={19}/>Gọi {phone}</a><small>Nhân viên trả lời khi tiếp nhận; trạng thái kết nối không đồng nghĩa đang có người trực.</small></section>;
 }
 export function CompareButton({ id }: { id: string }) {
   const [notice,setNotice]=useState("");

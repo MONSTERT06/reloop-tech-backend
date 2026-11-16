@@ -58,7 +58,7 @@ export default function ProductDetailPage() {
         <section id="purchase-information" className="product-detail-information">
           <p className="product-detail-brand">{listing.device_unit?.product_model?.brand?.name || "RELOOP"} · ĐÃ QUA SỬ DỤNG</p>
           <h1>{listing.title}</h1>
-          <p className="product-detail-sku">Mã sản phẩm: {listing.listing_id.slice(0, 8).toUpperCase()}</p>
+          <p className="product-detail-sku">Mã sản phẩm: {listing.product_code || `RLT-${listing.listing_id.replaceAll("-", "").slice(-8).toUpperCase()}`}</p>
           <dl className="product-detail-facts"><div><dt>Phân hạng</dt><dd>{listing.grade_label_vn}</dd></div>{listing.source_condition&&<div><dt>Ngoại hình</dt><dd>{listing.source_condition}</dd></div>}<div><dt>Model</dt><dd>{listing.device_unit?.product_model?.model_name || listing.title}</dd></div></dl>
           <p className="product-detail-price">{money(listing.price)}</p>
           <p className="product-detail-stock">{listing.stock_label || (listing.status === "ACTIVE" ? "Đang niêm yết · Sẵn sàng đặt hàng" : "Thiết bị đang được giữ chỗ")}</p>

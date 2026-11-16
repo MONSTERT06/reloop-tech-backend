@@ -8,6 +8,7 @@ export interface Passport {
 }
 
 export interface Listing {
+  product_code?: string;
   purchasable?: boolean;
   catalog_origin?: "inventory" | "source";
   availability_source?: "IN_STOCK" | "OUT_OF_STOCK" | "PREORDER" | "UNKNOWN";

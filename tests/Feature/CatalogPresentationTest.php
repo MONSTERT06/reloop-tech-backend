@@ -34,7 +34,9 @@ class CatalogPresentationTest extends TestCase
             $listing=$this->listing($condition);
             $response=$this->getJson('/api/catalog/listings/'.$listing->listing_id)->assertOk()->assertJsonPath('data.title','Nokia 3210 4G')->assertJsonPath('data.grade_code',$code)
                 ->assertJsonPath('data.grade_label_vn',GradingPolicy::detailsFor($code)['grade_label_vn'])->assertJsonPath('data.description','Màn hình và cấu hình sản phẩm.')
-                ->assertJsonPath('data.device_passport_tab.checklist.0.status','OBSERVED')->assertJsonPath('data.device_passport_tab.verified_at',null);
+                ->assertJsonPath('data.device_passport_tab.checklist.0.status','OBSERVED')->assertJsonPath('data.device_passport_tab.verified_at',null)
+                ->assertJsonPath('data.device_passport_tab.checklist.2.component_name','Màn hình & cảm ứng');
+            $this->assertMatchesRegularExpression('/^RLT-[A-F0-9]{8}$/',$response->json('data.product_code'));
             foreach($response->json('data.device_passport_tab.checklist') as $item) $this->assertNull($item['pass_status']);
             $this->assertSame('UNKNOWN',$listing->passportVersion->fresh()->snapshot_data['grade_code']);
             $this->assertSame('DRAFT',$listing->deviceUnit->passport->status);

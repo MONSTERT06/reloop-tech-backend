@@ -282,7 +282,7 @@ class AdminWorkspaceController extends Controller
     public function settings()
     {
         $row = DB::table('store_settings')->where('key', 'general')->first();
-        return $this->successResponse($row ? json_decode($row->value, true) : ['store_name' => 'ReLoop Tech', 'support_email' => '', 'support_phone' => '', 'drop_off_address' => '', 'packing_instructions' => 'Sao lưu dữ liệu, đăng xuất tài khoản và đóng gói chống sốc trước khi bàn giao.']);
+        return $this->successResponse($row ? json_decode($row->value, true) : ['store_name' => 'ReLoop Tech', 'support_email' => '', 'support_phone' => '1900 0000', 'drop_off_address' => '', 'packing_instructions' => 'Sao lưu dữ liệu, đăng xuất tài khoản và đóng gói chống sốc trước khi bàn giao.']);
     }
 
     public function updateSettings(Request $request)

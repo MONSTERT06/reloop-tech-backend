@@ -40,7 +40,7 @@ export function ProductGrid({ products }: { products: Listing[] }) {
           <h3>{item.title}</h3>
           <p className="retail-product-model">{item.device_unit?.product_model?.brand?.name || "ReLoop"} · {item.device_unit?.product_model?.model_name}</p>
           <p className="retail-product-price">{money(item.price)}</p>
-          <p className="retail-product-reference">Mã máy: {item.listing_id.slice(0, 8).toUpperCase()}</p>
+          <p className="retail-product-reference">Mã máy: {item.product_code || `RLT-${item.listing_id.replaceAll("-", "").slice(-8).toUpperCase()}`}</p>
         </Link>
         {staff ? <Link href="/admin/products" className="store-text-link mt-4">Quản lý sản phẩm →</Link> : <button onClick={() => add(item.listing_id)} disabled={!canBuy || pending[item.listing_id]}>{canBuy && added[item.listing_id] && <Check size={13} />}{!canBuy ? (item.stock_label || "Chưa thể đặt hàng") : pending[item.listing_id] ? "Đang thêm…" : added[item.listing_id] ? "Đã thêm vào giỏ" : "Thêm vào giỏ"}</button>}
       <Link href={`/compare?add=${item.listing_id}`} className="product-compare-link">So sánh với máy khác →</Link></article>})}

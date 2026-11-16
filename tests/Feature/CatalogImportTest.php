@@ -174,11 +174,14 @@ class CatalogImportTest extends TestCase
 
         $catalog=$this->getJson('/api/catalog/listings')->assertOk()->json('data');
         $this->assertCount(500,$catalog);
+        $this->assertCount(500,array_unique(array_column($catalog,'product_code')));
+        $this->assertMatchesRegularExpression('/^CAT-[A-F0-9]{8}$/',$catalog[0]['product_code']);
         $this->assertCount(500,array_filter($catalog,fn($item)=>$item['purchasable']===false));
         $this->assertCount(186,array_filter($catalog,fn($item)=>$item['status']==='OUT_OF_STOCK'));
         $this->assertCount(314,array_filter($catalog,fn($item)=>$item['status']==='CATALOG_ONLY'));
-        $this->getJson('/api/catalog/listings/'.$catalog[0]['listing_id'])
+        $detail=$this->getJson('/api/catalog/listings/'.$catalog[0]['listing_id'])
             ->assertOk()->assertJsonPath('data.catalog_origin','source')->assertJsonPath('data.purchasable',false);
+        $this->assertGreaterThanOrEqual(6,count($detail->json('data.device_passport_tab.checklist')));
     }
 
     public function test_imported_demo_can_be_purchased_with_an_immutable_decimal_spec_snapshot(): void
