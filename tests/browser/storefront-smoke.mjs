@@ -193,6 +193,10 @@ try {
   await navigate('/orders');
   await waitFor('document.querySelector("article")?.textContent.includes("ORDER-SMOKE-001")');
   assert(!await evaluate('document.querySelector("article").textContent.includes("Galaxy S23 test")'));
+  await navigate('/orders/undefined');
+  await waitFor('location.pathname === "/orders" && document.querySelector("article")?.textContent.includes("ORDER-SMOKE-001")');
+  assert(!await evaluate('JSON.parse(sessionStorage.getItem("smoke-state")).requests.some(request => request.path === "/buyer/orders/undefined")'));
+  console.log('PASS invalid order route returns to order history without requesting undefined');
   await navigate('/cart');
   await waitFor('document.querySelectorAll("article input[type=checkbox]").length === 1');
   await evaluate('document.querySelector("article button").click()');
