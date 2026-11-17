@@ -41,6 +41,7 @@ class GhnStagingGateway
                 $message=match($response->json('code_message')){
                     'FROM_ADDRESS_CONVERT_FAIL'=>'GHN staging chưa nhận diện được địa chỉ kho gửi. Kiểm tra địa chỉ kho hoặc nhóm RELOOP_SHIPPING_ORIGIN_* trong .env.',
                     'TO_ADDRESS_CONVERT_FAIL'=>'GHN staging chưa nhận diện được địa chỉ người nhận. Chọn lại tỉnh/thành và phường/xã từ danh mục GHN.',
+                    'TO_ADDRESS_CONFLICT'=>'Địa chỉ đường, phường/xã và tỉnh/thành đang bị lặp hoặc không khớp. Chọn lại địa chỉ từ danh mục GHN.',
                     'CLIENT_NOT_OWNER_OF_SHOP'=>'Token GHN staging không có quyền với Shop ID này. Chọn đúng kho thuộc tài khoản thử nghiệm.',
                     'ROUTE_NOT_FOUND_SERVICE','SERVICE_NOT_FOUND_CONFIG_FEE'=>'GHN staging chưa có dịch vụ cho tuyến này. Kiểm tra kho gửi và địa chỉ nhận thử nghiệm.',
                     default=>$response->status()===401?'GHN staging không chấp nhận token. Kiểm tra token đúng môi trường thử nghiệm và giới hạn IP.':'GHN staging chưa chấp nhận yêu cầu. Kiểm tra token staging, Shop ID, địa chỉ và dịch vụ của kho. Không tự tạo lại nếu chưa xác định kết quả lần trước.',
@@ -129,7 +130,8 @@ class GhnStagingGateway
         }
         return array_filter($sender+[
             'to_name' => $address['name'], 'to_phone' => $address['phone'],
-            'to_address' => implode(', ', [$address['address'], $address['ward'], $address['province']]),
+            // GHN's two-level address fields already carry ward/province; repeating them causes TO_ADDRESS_CONFLICT.
+            'to_address' => $address['address'],
             'to_province_name' => $address['province'], 'to_ward_name' => $address['ward'], 'is_new_to_address' => true,
             // B2C uses the verified warehouse; the C2B service supplies its validated customer sender snapshot.
             'weight' => (int)$parcel['weight_g'], 'length' => (int)$parcel['length_cm'],

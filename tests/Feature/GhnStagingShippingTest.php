@@ -79,7 +79,7 @@ class GhnStagingShippingTest extends TestCase
         $data['expected_total']=$benefits['total_amount'];$order=$this->postJson('/api/buyer/checkout',$data)->assertCreated()->json('data');$this->assertSame(8900000,(int)$order['total_amount']);
         $this->assertSame($quote['id'],$order['shipping_quote_id']);
         $this->postJson('/api/buyer/checkout',$data)->assertCreated()->assertJsonPath('data.order_id',$order['order_id']);$this->assertDatabaseCount('orders',1);
-        Http::assertSent(fn($r)=>str_ends_with(parse_url($r->url(),PHP_URL_PATH),'/preview')&&$r['is_new_to_address']===true&&$r['to_ward_name']==='Phường Sài Gòn'&&$r->hasHeader('Token','test-staging-token-only'));
+        Http::assertSent(fn($r)=>str_ends_with(parse_url($r->url(),PHP_URL_PATH),'/preview')&&$r['is_new_to_address']===true&&$r['to_address']===$data['shipping_address']['address']&&$r['to_ward_name']==='Phường Sài Gòn'&&$r->hasHeader('Token','test-staging-token-only'));
         Http::assertNotSent(fn($r)=>str_ends_with($r->url(),'/create'));
         $this->assertStringNotContainsString('test-staging-token-only',json_encode($quote));
     }
