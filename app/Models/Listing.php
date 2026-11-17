@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
-use App\Support\CatalogPassport;
+use App\Services\CatalogPassportBuilder;
 
 class Listing extends Model
 {
@@ -87,7 +87,7 @@ class Listing extends Model
 
         $checklist = [];
         if (($snapshot['origin'] ?? '') === 'CRAWL_DEMO') {
-            $checklist = CatalogPassport::checklist(
+            $checklist = CatalogPassportBuilder::checklist(
                 $this->deviceUnit?->productModel?->category?->name,
                 $snapshot['condition_label_source'] ?? null,
                 is_array($snapshot['source_specs'] ?? null) ? $snapshot['source_specs'] : [],

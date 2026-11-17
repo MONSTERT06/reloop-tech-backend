@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\{CatalogImport, CatalogSourceOffer, GradingPolicy, Listing};
 use App\Models\ProductModel;
 use App\Services\BuyerService;
-use App\Support\CatalogPassport;
+use App\Services\CatalogPassportBuilder;
 use Illuminate\Http\JsonResponse;
 
 class CatalogController extends Controller
@@ -147,7 +147,7 @@ class CatalogController extends Controller
                     'badge_text' => $grade['grade_label_vn'] ?? 'Đã qua sử dụng',
                     'criteria' => $grade['criteria'] ?? null,
                 ],
-                'checklist' => CatalogPassport::checklist($offer->category, $condition, $data['specs_json'] ?? [], [
+                'checklist' => CatalogPassportBuilder::checklist($offer->category, $condition, $data['specs_json'] ?? [], [
                     'ram_gb' => $offer->ram_gb,
                     'storage_gb' => $offer->storage_gb,
                     'color' => $data['color'] ?? null,

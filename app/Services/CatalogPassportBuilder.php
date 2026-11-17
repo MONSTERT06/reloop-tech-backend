@@ -1,8 +1,8 @@
 <?php
 
-namespace App\Support;
+namespace App\Services;
 
-final class CatalogPassport
+final class CatalogPassportBuilder
 {
     public static function checklist(
         ?string $category,
