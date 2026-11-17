@@ -94,6 +94,9 @@ export async function createOrder(listingIds: string[], input: CheckoutInput) {
   const order = await apiRequest<Order>("/buyer/checkout", {
     method: "POST", body: JSON.stringify({ listing_ids: listingIds, ...input }),
   });
+  if (!order || typeof order.order_id !== "string" || !order.order_id.trim()) {
+    throw new Error("Đơn hàng đã được gửi nhưng máy chủ chưa trả về mã đơn. Vui lòng mở Đơn hàng của tôi để kiểm tra trước khi thử lại.");
+  }
   cartChanged();
   return order;
 }

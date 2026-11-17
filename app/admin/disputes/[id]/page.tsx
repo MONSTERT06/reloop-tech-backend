@@ -1,2 +1,5 @@
 import { DisputeView } from "@/components/community/disputes";
-export default function CasePage({ params }: { params: { id: string } }) { return <DisputeView id={params.id} mode="admin" />; }
+export default async function CasePage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return <DisputeView id={id} mode="admin" />;
+}

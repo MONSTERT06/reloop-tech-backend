@@ -1,2 +1,5 @@
 import { AdminOrderDetail } from "@/components/admin/orders";
-export default function OrderPage({ params }: { params: { id: string } }) { return <AdminOrderDetail id={params.id} />; }
+export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return <AdminOrderDetail id={id} />;
+}

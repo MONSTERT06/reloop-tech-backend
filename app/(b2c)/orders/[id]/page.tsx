@@ -3,7 +3,7 @@ import { CarrierShipmentPanel } from "@/components/carrier-shipment";
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { CheckCircle2, Clock, Mail, MapPin, RefreshCw, ShieldCheck, Truck } from "lucide-react";
 import { apiRequest, getAccessToken, loginUrl } from "@/lib/api-client";
@@ -12,8 +12,11 @@ import { ShopNotice } from "@/components/shop-notice";
 import { CustomerOrderCancellation } from "@/components/order-cancellation";
 
 const statuses: Record<string, string> = { PENDING_PAYMENT: "Chờ thanh toán", CONFIRMED: "Đã đặt hàng · Thanh toán khi nhận", PAID: "Đã thanh toán", CANCELLED: "Đã hủy", EXPIRED: "Hết hạn thanh toán", REFUND_PENDING: "Chờ đối soát hoàn tiền", SHIPPED: "Đang giao hàng", DELIVERED: "Đã giao hàng", COMPLETED: "Hoàn tất" };
-export default function OrderDetailPage({ params }: { params: { id: string } }) {
-  const router = useRouter(); const id = params.id;
+export default function OrderDetailPage() {
+  const router = useRouter();
+  const params = useParams<{ id: string }>();
+  const rawId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const id = rawId && rawId !== "undefined" && rawId !== "null" ? rawId : "";
   const [order, setOrder] = useState<Order>();
   const [options, setOptions] = useState<CheckoutOptions>();
   const [payment, setPayment] = useState<PaymentDetails>();
@@ -26,10 +29,12 @@ export default function OrderDetailPage({ params }: { params: { id: string } }) 
   const [now, setNow] = useState(Date.now());
   const loadingPayment = useRef(false);
   const refresh = useCallback(async () => {
+    if (!id) return;
     try { setOrder(await getOrder(id)); setError(null); } catch (error) { setError(error); }
   }, [id]);
   useEffect(() => {
     if (!getAccessToken()) { router.replace(loginUrl(window.location.pathname + window.location.search)); return; }
+    if (!id) { router.replace("/orders"); return; }
     let active = true;
     getOrder(id).then(value => { if (active) setOrder(value); }).catch(error => { if (active) setError(error); });
     getCheckoutOptions().then(value => { if (active) setOptions(value); }).catch(() => {});
