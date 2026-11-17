@@ -167,10 +167,11 @@ class CarrierShippingService
     }
     public function simulate(CarrierShipment $shipment,int $code):CarrierShipment
     {
-        $this->guard();abort_unless($shipment->mode==='demo',422,'Không mô phỏng trạng thái trên vận đơn GHTK staging.');$shipment->refresh();
-        $next=['CREATED'=>[2,-1],'ACCEPTED'=>[3,-1],'PICKED_UP'=>[4,20],'DELIVERING'=>[5,9,10,20],'DELIVERY_FAILED'=>[4,20],'DELIVERY_DELAYED'=>[4,20],'DELIVERED'=>[6],'RETURNING'=>[21],'RETURNED'=>[11]];
+        $this->guard();abort_unless(in_array($shipment->mode,['demo','ghn_staging'],true),422,'Chỉ mô phỏng trạng thái trên vận đơn nội bộ hoặc GHN staging.');$shipment->refresh();
+        $next=['CREATED'=>[2,-1],'ACCEPTED'=>[3,-1],'PICKING_UP'=>[3,-1],'PICKED_UP'=>[4,20],'DELIVERING'=>[5,9,10,20],'DELIVERY_FAILED'=>[4,20],'DELIVERY_DELAYED'=>[4,20],'DELIVERED'=>[6],'RETURNING'=>[21],'RETURNED'=>[11]];
         if(!in_array($code,$next[$shipment->status]??[],true))$this->fail('Bước mô phỏng không phù hợp trạng thái hiện tại.');
-        return $this->apply($shipment,$code,now()->toIso8601String(),'DEMO',$shipment->cod_amount,'Thao tác mô phỏng của quản trị');
+        $source=$shipment->mode==='ghn_staging'?'GHN_STAGING_ADMIN':'DEMO';
+        return $this->apply($shipment,$code,now()->toIso8601String(),$source,$shipment->cod_amount,'Quản trị viên mô phỏng tiến độ giao hàng trong môi trường staging');
     }
     private function syncGhn(CarrierShipment $s):CarrierShipment
     {

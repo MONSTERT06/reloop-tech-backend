@@ -137,12 +137,17 @@ class GhnStagingShippingTest extends TestCase
         $this->assertDatabaseHas('payments',['order_id'=>$order['order_id'],'status'=>'PAID']);$this->assertDatabaseCount('payment_transactions',1);
         $this->assertSame('GHN_STAGING_COD',PaymentTransaction::first()->provider);
     }
-    public function test_auth_owner_shop_and_reference_are_required_and_no_simulation_for_ghn():void
+    public function test_auth_owner_shop_and_reference_are_required_and_admin_can_simulate_staging_delivery():void
     {
         [$order,$shipment]=$this->shipment();$this->withHeader('X-GHN-Webhook-Secret','wrong')->postJson('/api/webhooks/shipping/ghn-staging',[])->assertUnauthorized();
         $this->hook($shipment,['ShopID'=>12346])->assertForbidden();$this->hook($shipment,['OrderCode'=>'OTHER'])->assertStatus(409);
         $this->detail['shop_id']=999;$this->hook($shipment)->assertUnprocessable();$this->detail['shop_id']=12345;
-        $this->postJson('/api/admin/shipments/'.$shipment['id'].'/simulate',['status_id'=>5])->assertUnprocessable();
+        $simulate='/api/admin/shipments/'.$shipment['id'].'/simulate';
+        foreach([2,3,4,5,6] as $code)$this->postJson($simulate,['status_id'=>$code])->assertOk();
+        $this->assertDatabaseHas('carrier_shipments',['id'=>$shipment['id'],'status'=>'RECONCILED']);
+        $this->assertDatabaseHas('order_fulfillments',['order_id'=>$order['order_id'],'status'=>'DELIVERED']);
+        $this->assertDatabaseHas('payments',['order_id'=>$order['order_id'],'status'=>'PAID']);
+        $this->assertDatabaseHas('payment_transactions',['provider'=>'GHN_STAGING_COD','amount'=>$order['total_amount']]);
         $this->buyer();$this->postJson('/api/admin/shipments/'.$shipment['id'].'/sync')->assertForbidden();
         $other=User::create(['full_name'=>'Other','email'=>'ghn-other@example.invalid','password_hash'=>bcrypt('test'),'status'=>'ACTIVE']);Sanctum::actingAs($other);
         $this->getJson('/api/buyer/orders/'.$order['order_id'].'/shipment')->assertForbidden();$this->postJson('/api/shipping/shipments/'.$shipment['id'].'/label-url')->assertForbidden();
