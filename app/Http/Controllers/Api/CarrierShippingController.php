@@ -3,7 +3,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\{CarrierShipment,Order};
-use App\Services\{CarrierShippingService,GhtkStagingGateway,GhnStagingGateway};
+use App\Services\{CarrierShippingService,GhtkStagingGateway,GhnStagingGateway,ReturnCarrierService};
 use Illuminate\Http\Request;
 
 class CarrierShippingController extends Controller
@@ -17,7 +17,7 @@ class CarrierShippingController extends Controller
     {
         $data=$r->validate(['listing_ids'=>'required|array|min:1|max:20','listing_ids.*'=>'required|uuid|distinct|exists:listings,listing_id','shipping_address'=>'required|array:name,phone,province,ward,address,province_id,ward_id',
             'shipping_address.province_id'=>'nullable|integer|min:1','shipping_address.ward_id'=>'nullable|integer|min:1',
-            'shipping_address.name'=>'required|string|min:2|max:120','shipping_address.phone'=>['required','regex:/^(0[35789][0-9]{8}|\+84[35789][0-9]{8})$/'],
+            'shipping_address.name'=>'required|string|min:2|max:120','shipping_address.phone'=>['required','regex:/^(?:0|\+84)(?:3[2-9]|5[25689]|7[06789]|8[1-9]|9[0-46-9])[0-9]{7}$/'],
             'shipping_address.province'=>'required|string|min:2|max:120','shipping_address.ward'=>'required|string|min:2|max:120','shipping_address.address'=>'required|string|min:5|max:500']);
         return $this->successResponse($service->quoteView($service->quote($r->user(),$data)));
     }
@@ -36,7 +36,12 @@ class CarrierShippingController extends Controller
     public function sync(Request $r,string $id,CarrierShippingService $service){return $this->successResponse($service->present($service->sync($this->shipment($r,$id))));}
     public function cancel(Request $r,string $id,CarrierShippingService $service){$r->validate(['confirmed'=>'accepted']);return $this->successResponse($service->present($service->cancel($this->shipment($r,$id))));}
     public function requestReturn(Request $r,string $id,CarrierShippingService $service){$r->validate(['confirmed'=>'required|accepted']);return $this->successResponse($service->present($service->requestReturn($this->shipment($r,$id))));}
-    public function simulate(Request $r,string $id,CarrierShippingService $service){$data=$r->validate(['status_id'=>'required|integer']);return $this->successResponse($service->present($service->simulate($this->shipment($r,$id),$data['status_id'])));}
+    public function simulate(Request $r,string $id,CarrierShippingService $service,ReturnCarrierService $returns)
+    {
+        $data=$r->validate(['status_id'=>'required|integer']);$shipment=$this->shipment($r,$id);
+        $updated=$shipment->order_return_id ? $returns->simulate($shipment,$data['status_id']) : $service->simulate($shipment,$data['status_id']);
+        return $this->successResponse($service->present($updated));
+    }
     public function check(GhtkStagingGateway $gateway,GhnStagingGateway $ghn,CarrierShippingService $service)
     {
         $o=$service->options();abort_unless($o['enabled']&&$o['ready'],422,'Thiếu cấu hình hãng vận chuyển staging. Với GHN, điền GHN_STAGING_TOKEN và GHN_STAGING_SHOP_ID trong .env.');

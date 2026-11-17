@@ -36,7 +36,11 @@ class ReturnCarrierService
     public function quote(OrderReturn $c, array $parcel): ShippingQuote
     {
         $this->guard(); if (!$this->editable($c)||!$c->carrier_pickup_address) $this->fail('Khách cần xác nhận địa chỉ lấy hàng trước.'); $this->returns->assertShippingDeadline($c);
-        $address=$c->carrier_pickup_address; $this->ghn->validateAddress($address); $warehouse=$this->ghn->origin();
+        $address=$c->carrier_pickup_address;
+        if (preg_match('/^(?:0|\+84)(?:3[2-9]|5[25689]|7[06789]|8[1-9]|9[0-46-9])[0-9]{7}$/', (string)($address['phone'] ?? '')) !== 1) {
+            $this->fail('Số điện thoại lấy hàng không hợp lệ. Ví dụ nhóm 03 phải nằm trong dải 032–039; đầu số 030 không được hỗ trợ.');
+        }
+        $this->ghn->validateAddress($address); $warehouse=$this->ghn->origin();
         if (empty($warehouse['is_new_address'])) $this->fail('Kho hàng hoàn cần địa chỉ hai cấp RELOOP_SHIPPING_ORIGIN_*.');
         $value=(int)$c->refund_amount+(int)$c->wallet_refund_amount;
         $items=[['name'=>mb_substr($c->listing?->title??'Thiết bị hoàn trả',0,120),'code'=>$c->listing_id,'quantity'=>1,'price'=>$value]];
@@ -89,19 +93,36 @@ class ReturnCarrierService
             $s->update(['operation'=>'CANCEL_REQUESTED']); $this->ghn->request('POST','/v2/switch-status/cancel',['order_codes'=>[$s->carrier_code],'reason_code'=>'GHN-CANCEL-OTHER','reason'=>'Huy van don hang hoan thu nghiem ReLoop']); return $this->sync($s);
         } finally { $lock->release(); }
     }
-    private function apply(CarrierShipment $shipment, string $native, string $time): CarrierShipment
+    public function simulate(CarrierShipment $shipment, int $code): CarrierShipment
+    {
+        $this->guard();
+        abort_unless($shipment->mode === 'ghn_staging' && $shipment->order_return_id && ! $shipment->order_id && ! $shipment->trade_request_id, 422, 'Chỉ mô phỏng vận đơn hàng hoàn GHN staging.');
+        $shipment->refresh();
+        $next = [
+            'CREATED' => [3 => 'picked'],
+            'ACCEPTED' => [3 => 'picked'],
+            'PICKING_UP' => [3 => 'picked'],
+            'PICKED_UP' => [4 => 'delivering'],
+            'DELIVERING' => [5 => 'delivered'],
+        ];
+        $native = $next[$shipment->status][$code] ?? null;
+        if (! $native) $this->fail('Bước mô phỏng hàng hoàn không phù hợp trạng thái hiện tại.');
+
+        return $this->apply($shipment, $native, now()->toIso8601String(), 'GHN_STAGING_ADMIN');
+    }
+    private function apply(CarrierShipment $shipment, string $native, string $time, string $source = 'GHN_SYNC'): CarrierShipment
     {
         $map=['ready_to_pick'=>1,'picking'=>12,'money_collect_picking'=>12,'picked'=>3,'storing'=>3,'sorting'=>3,'transporting'=>3,'delivering'=>4,'money_collect_delivering'=>4,'delivered'=>5,'delivery_fail'=>9,'waiting_to_return'=>20,'return'=>20,'return_transporting'=>20,'return_sorting'=>20,'returning'=>20,'return_fail'=>20,'returned'=>21,'cancel'=>-1,'exception'=>13,'lost'=>13,'damage'=>13,'scrap'=>13];
         if (!isset($map[$native])||!$time) $this->fail('Trạng thái hoặc thời gian GHN không hợp lệ.');
         try { $at=Carbon::parse($time); } catch (\Throwable $e) { $this->fail('Thời gian GHN không hợp lệ.'); }
         if ($at->gt(now()->addMinutes(5))) $this->fail('Thời gian GHN vượt quá hiện tại.');
-        return DB::transaction(function () use ($shipment,$native,$at,$map) {
+        return DB::transaction(function () use ($shipment,$native,$at,$map,$source) {
             $c=$this->returns->locked($shipment->order_return_id); $s=CarrierShipment::whereKey($shipment->id)->lockForUpdate()->firstOrFail(); $code=$map[$native]; $status=CarrierShippingService::STATES[$code];
             $allowed=(!$s->carrier_updated_at||$at->gte($s->carrier_updated_at))&&(!in_array($s->status,['CANCELLED','DELIVERED','RETURNED'])||$s->status===$status);
             $rank=['CREATED'=>1,'PICKING_UP'=>2,'PICKED_UP'=>3,'DELIVERING'=>4,'DELIVERY_FAILED'=>4,'DELIVERED'=>5,'RETURNING'=>6,'RETURNED'=>7];
             if (isset($rank[$s->status],$rank[$status])&&$rank[$status]<$rank[$s->status]) $allowed=false;
             $key=hash('sha256',$s->id.'|'.$native.'|'.$at->toIso8601String()); if (CarrierEvent::where('dedupe_key',$key)->exists()) return $s;
-            CarrierEvent::create(['shipment_id'=>$s->id,'dedupe_key'=>$key,'carrier_status'=>$code,'status'=>$status,'source'=>'GHN_SYNC','note'=>'GHN staging · '.$native,'applied'=>$allowed,'occurred_at'=>$at]); if (!$allowed) return $s;
+            CarrierEvent::create(['shipment_id'=>$s->id,'dedupe_key'=>$key,'carrier_status'=>$code,'status'=>$status,'source'=>$source,'note'=>($source === 'GHN_STAGING_ADMIN' ? 'Quản trị viên mô phỏng GHN staging · ' : 'GHN staging · ').$native,'applied'=>$allowed,'occurred_at'=>$at]); if (!$allowed) return $s;
             $s->update(['status'=>$status,'carrier_status'=>$code,'carrier_updated_at'=>$at,'synced_at'=>now(),'last_error'=>in_array($code,[13,20,21])?'Kiện gặp sự cố hoặc quay lại người gửi. Cần đối soát; chưa xác nhận kho đã nhận và chưa hoàn tiền.':null]);
             $next=$code===5?'WAREHOUSE_ARRIVED':(in_array($code,[3,4,9])?'IN_TRANSIT':null);
             if ($next && in_array($c->status,['AWAITING_SHIPMENT','IN_TRANSIT']) && $c->status!==$next) { $c->update(['status'=>$next]); $this->returns->event($c,$next==='WAREHOUSE_ARRIVED'?'GHN báo giao kiện đến kho. Chờ kho xác nhận nhận và kiểm tra thiết bị.':'GHN đã nhận kiện trả hàng từ khách.'); }

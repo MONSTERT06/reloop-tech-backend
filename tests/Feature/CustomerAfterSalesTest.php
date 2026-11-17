@@ -77,6 +77,14 @@ class CustomerAfterSalesTest extends TestCase
         $this->expectException(\Illuminate\Validation\ValidationException::class);
         app(OrderReturnService::class)->create($o->buyer_id,$this->data($o,$l),[]);
     }
+    public function test_return_pickup_rejects_unallocated_030_prefix_but_accepts_032_mobile_prefix():void
+    {
+        $case=$this->case(); $path='/api/return-shipping/'.$case->return_id.'/address';
+        $invalid=array_replace($this->address,['phone'=>'0309852666']);
+        $this->putJson($path,['address'=>$invalid,'expected_version'=>0,'confirmed'=>true])->assertUnprocessable()->assertJsonValidationErrors('address.phone');
+        $valid=array_replace($this->address,['phone'=>'0329852666']);
+        $this->putJson($path,['address'=>$valid,'expected_version'=>0,'confirmed'=>true])->assertOk();
+    }
     public function test_expired_delivery_cannot_be_refreshed_by_updating_the_order():void
     {
         [$o,$l]=$this->purchase(); $o->forceFill(['created_at'=>now()->subDays(16)])->save();
@@ -114,6 +122,19 @@ class CustomerAfterSalesTest extends TestCase
         $this->postJson('/api/buyer/returns/'.$c->return_id.'/cancel')->assertUnprocessable(); $this->actor('admin');
         $this->postJson('/api/admin/shipments/'.$s->id.'/cancel',['confirmed'=>true])->assertOk()->assertJsonPath('data.status','CANCELLED');
         $this->actor(); $this->postJson('/api/buyer/returns/'.$c->return_id.'/cancel')->assertOk();
+    }
+    public function test_admin_can_advance_return_shipment_in_staging_without_a_real_shipper():void
+    {
+        $c=$this->case(); $input=$this->prepareShipment($c);
+        $s=$this->postJson('/api/return-shipping/'.$c->return_id.'/shipment',$input)->assertOk()->json('data');
+        $path='/api/admin/shipments/'.$s['id'].'/simulate';
+        $this->postJson($path,['status_id'=>3])->assertOk()->assertJsonPath('data.status','PICKED_UP');
+        $this->assertSame('IN_TRANSIT',$c->fresh()->status);
+        $this->postJson($path,['status_id'=>4])->assertOk()->assertJsonPath('data.status','DELIVERING');
+        $this->postJson($path,['status_id'=>5])->assertOk()->assertJsonPath('data.status','DELIVERED');
+        $this->assertSame('WAREHOUSE_ARRIVED',$c->fresh()->status);
+        $this->assertDatabaseHas('carrier_events',['shipment_id'=>$s['id'],'source'=>'GHN_STAGING_ADMIN','status'=>'DELIVERED','applied'=>true]);
+        $this->postJson($path,['status_id'=>5])->assertUnprocessable();
     }
     public function test_expired_quote_stale_address_and_shipping_deadline_are_enforced():void
     {
