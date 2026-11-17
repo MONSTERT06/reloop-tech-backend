@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+.next
+.vercel
+.railway
+.agents
+.codex
+.aws
+node_modules
+vendor
+storage
+database/*.sqlite*
+products*.csv
+*.log

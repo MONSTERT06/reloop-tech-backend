@@ -11,6 +11,7 @@ return [
     'bank_account_name' => env('PAYMENT_BANK_ACCOUNT_NAME'),
     'mail_preview_url' => env('MAIL_PREVIEW_URL'),
     'shipping' => [
+        'PICKUP' => ['name' => 'Nhận tại điểm ReLoop', 'fee' => 0, 'estimate' => 'Theo lịch hẹn xác nhận qua email'],
         'STANDARD' => ['name' => 'Giao hàng tiêu chuẩn', 'fee' => 30000, 'estimate' => '2–5 ngày làm việc'],
         'EXPRESS' => ['name' => 'Giao hàng ưu tiên', 'fee' => 60000, 'estimate' => '1–3 ngày làm việc'],
     ],
