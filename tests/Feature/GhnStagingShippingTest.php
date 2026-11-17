@@ -169,6 +169,18 @@ class GhnStagingShippingTest extends TestCase
         config(['shipping.ghn_token'=>'test-staging-token-only','shipping.mode'=>'ghn_live']);$this->getJson('/api/shipping/options')->assertJsonPath('data.ready',false);
         $this->app['env']='production';$this->assertFalse(app(GhnStagingGateway::class)->ready());Http::assertNothingSent();
     }
+
+    public function test_fixed_ghn_staging_can_run_on_online_production_without_enabling_live_carrier():void
+    {
+        $this->app['env']='production';
+        $this->assertTrue(app(GhnStagingGateway::class)->ready());
+        $this->getJson('/api/shipping/options')->assertOk()
+            ->assertJsonPath('data.mode','ghn_staging')
+            ->assertJsonPath('data.enabled',true)
+            ->assertJsonPath('data.ready',true);
+        config(['shipping.mode'=>'ghn_live']);
+        $this->assertFalse(app(GhnStagingGateway::class)->ready());
+    }
     public function test_scheduled_sync_reads_existing_staging_shipment_without_creating_another():void
     {
         [$order,$shipment]=$this->shipment();CarrierShipment::find($shipment['id'])->update(['synced_at'=>now()->subMinutes(3)]);$this->detail['status']='picked';

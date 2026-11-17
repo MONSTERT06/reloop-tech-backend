@@ -53,7 +53,7 @@ class CarrierShippingController extends Controller
     public function ghnHealth(){return $this->successResponse(['service'=>'ReLoop GHN staging webhook','mode'=>'ghn_staging','method'=>'POST']);}
     public function ghnWebhook(Request $r,CarrierShippingService $service)
     {
-        abort_unless(app()->environment(['local','testing']),404);
+        abort_unless(config('shipping.mode')==='ghn_staging',404);
         $secret=(string)config('shipping.ghn_webhook_secret');$provided=$r->header('X-GHN-Webhook-Secret');
         abort_unless(strlen($secret)>=32&&is_string($provided)&&hash_equals($secret,$provided),401);
         abort_if(strlen($r->getContent())>65536,413);

@@ -13,7 +13,7 @@ class TradeInCarrierService
 {
     public function __construct(private GhnStagingGateway $ghn,private LogisticsService $logistics){}
     private function fail(string $message):never{throw ValidationException::withMessages(['shipping'=>[$message]]);}
-    private function guard():void{abort_unless(app()->environment(['local','testing'])&&config('shipping.mode')==='ghn_staging',422,'Thu mua qua GHN chỉ hoạt động trong môi trường staging đã cấu hình.');}
+    private function guard():void{abort_unless(config('shipping.mode')==='ghn_staging',422,'Thu mua qua GHN chỉ hoạt động trong môi trường staging đã cấu hình.');}
     private function latest(TradeInRequest $trade,string $direction):?CarrierShipment{return CarrierShipment::where('trade_request_id',$trade->request_id)->where('direction',$direction)->orderByDesc('attempt')->first();}
     public function canPrepare(TradeInRequest $trade,string $direction):bool
     {

@@ -33,7 +33,7 @@ class CheckoutRequest extends FormRequest
             'shipping_address.ward' => 'required|string|min:2|max:120',
             'shipping_address.address' => 'required|string|min:5|max:500',
             'contact_email' => 'required|email:rfc|max:255',
-            'shipping_method' => ['required', Rule::in(array_merge(array_keys(config('checkout.shipping')),app()->environment(['local','testing'])?['CARRIER']:[]))],
+            'shipping_method' => ['required', Rule::in(array_merge(array_keys(config('checkout.shipping')),(app()->environment(['local','testing'])||config('shipping.mode')==='ghn_staging')?['CARRIER']:[]))],
             'shipping_quote_id'=>'required_if:shipping_method,CARRIER|nullable|uuid',
             'payment_method' => ['required', Rule::in(['COD', 'BANKING', 'SANDBOX'])],
             'customer_note' => 'nullable|string|max:1000',

@@ -19,7 +19,7 @@ class GhnStagingGateway
 
     public function ready(): bool
     {
-        return app()->environment(['local', 'testing']) && filled(config('shipping.ghn_token'))
+        return config('shipping.mode') === 'ghn_staging' && filled(config('shipping.ghn_token'))
             && preg_match('/^[1-9][0-9]{0,11}$/', (string)config('shipping.ghn_shop_id')) === 1;
     }
 

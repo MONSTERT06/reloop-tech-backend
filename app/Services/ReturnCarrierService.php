@@ -11,7 +11,7 @@ class ReturnCarrierService
 {
     public function __construct(private GhnStagingGateway $ghn, private OrderReturnService $returns) {}
     private function fail(string $message): never { throw ValidationException::withMessages(['shipping'=>[$message]]); }
-    private function guard(): void { abort_unless(app()->environment(['local','testing']) && config('shipping.mode')==='ghn_staging',422,'Chỉ kết nối GHN staging cho hàng hoàn.'); }
+    private function guard(): void { abort_unless(config('shipping.mode')==='ghn_staging',422,'Chỉ kết nối GHN staging cho hàng hoàn.'); }
     private function latest(OrderReturn $case): ?CarrierShipment { return $case->carrierShipments()->orderByDesc('attempt')->first(); }
     public function editable(OrderReturn $case): bool
     {

@@ -13,7 +13,7 @@ class CheckoutController extends Controller
     public function benefits(Request $request, CheckoutService $checkout)
     {
         $data = $request->validate(['listing_ids' => 'required|array|min:1|max:20', 'listing_ids.*' => 'required|uuid|distinct',
-            'shipping_method' => ['required', \Illuminate\Validation\Rule::in(array_merge(array_keys(config('checkout.shipping')),app()->environment(['local','testing'])?['CARRIER']:[]))],
+            'shipping_method' => ['required', \Illuminate\Validation\Rule::in(array_merge(array_keys(config('checkout.shipping')),(app()->environment(['local','testing'])||config('shipping.mode')==='ghn_staging')?['CARRIER']:[]))],
             'shipping_quote_id'=>'required_if:shipping_method,CARRIER|nullable|uuid',
             'shipping_address'=>'required_if:shipping_method,CARRIER|array:name,phone,province,ward,address,province_id,ward_id',
             'shipping_address.name'=>'required_if:shipping_method,CARRIER|string|max:120',

@@ -17,10 +17,14 @@ class CarrierShippingService
     public function ready(string $mode):bool{return $mode==='ghn_staging'?$this->ghn->ready():$this->gateway->ready($mode);}
     public function label(string $mode):string{return match($mode){'demo'=>'Mô phỏng nội bộ','ghn_staging'=>'GHN staging',default=>'GHTK staging'};}
     private function fail(string $message):never{throw ValidationException::withMessages(['shipping'=>[$message]]);}
-    private function guard():void{abort_unless(app()->environment(['local','testing']),404,'Tích hợp này chỉ dành cho môi trường thử nghiệm.');}
+    private function guard():void
+    {
+        $mode=config('shipping.mode');
+        abort_unless(app()->environment(['local','testing'])||$mode==='ghn_staging',404,'Tích hợp này chỉ dành cho môi trường thử nghiệm.');
+    }
     public function options():array
     {
-        $mode=config('shipping.mode');$enabled=app()->environment(['local','testing']);
+        $mode=config('shipping.mode');$enabled=app()->environment(['local','testing'])||$mode==='ghn_staging';
         return ['mode'=>$mode,'label'=>$this->label($mode),'enabled'=>$enabled,'ready'=>$this->ready($mode),'demo'=>$mode==='demo','message'=>match($mode){'demo'=>'Mô phỏng nội bộ, chưa kết nối hãng vận chuyển.','ghn_staging'=>'Kết nối môi trường thử nghiệm GHN; không gọi shipper và không thu COD thật. Cần token staging và Shop ID.',default=>'Chỉ gọi máy chủ staging GHTK. Cần token, mã shop và kho gửi thử nghiệm.'}];
     }
     private function fingerprint(array $ids,array $address):string
