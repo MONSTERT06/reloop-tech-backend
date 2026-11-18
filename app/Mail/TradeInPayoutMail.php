@@ -14,6 +14,7 @@ class TradeInPayoutMail extends Mailable
         $details = $this->payout->beneficiary;
         return $this->subject(($this->paid ? 'Đã đối soát chi trả thu mua' : 'Xác nhận bán thiết bị').' · ReLoop')
             ->view('emails.trade-in-payout', ['trade'=>$trade, 'requestUrl'=>rtrim(config('checkout.frontend_url'),'/').'/trade-in/requests/'.$trade->request_id,
-                'bankSummary'=>$details ? $details['bank_name'].' · ****'.substr($details['account_number'],-4) : null]);
+                'payoutMethod'=>$details['method']??null,
+                'payoutSummary'=>($details['method']??null)==='BANK_TRANSFER' ? $details['bank_name'].' · ****'.substr($details['account_number'],-4) : (($details['method']??null)==='RELOOP_CREDIT' ? 'Tín dụng Ví ReLoop' : null)]);
     }
 }

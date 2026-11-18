@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Mail\TradeInPayoutMail;
-use App\Models\{DeviceUnit, Inspection, Payout, ProductModel, Role, TradeInRequest, User, UserRole, Valuation};
+use App\Models\{DeviceUnit, Inspection, Payout, ProductModel, Role, TradeInRequest, User, UserRole, Valuation, WalletAccount, WalletEntry};
 use Database\Seeders\InitMasterDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\{DB, Mail};
@@ -22,7 +22,7 @@ class TradeInPayoutTest extends TestCase
         $inspection=Inspection::create(['request_id'=>$trade->request_id,'inspector_id'=>User::where('email','inspector@reloop.vn')->value('user_id'),'status'=>'COMPLETED']);
         Valuation::create(['inspection_id'=>$inspection->inspection_id,'final_price'=>8000000,'status'=>'PENDING','expired_at'=>now()->addDay()]);return $trade;
     }
-    private function account(array $more=[]): array { return array_replace(['expected_version'=>0,'bank_bin'=>'970436','account_number'=>'1234567890','account_name'=>'NGUYEN VAN TEST','confirmed'=>true],$more); }
+    private function account(array $more=[]): array { return array_replace(['expected_version'=>0,'method'=>'BANK_TRANSFER','bank_bin'=>'970436','account_number'=>'1234567890','account_name'=>'NGUYEN VAN TEST','confirmed'=>true],$more); }
     private function save(TradeInRequest $trade,array $more=[])
     { return $this->putJson('/api/buyer/trade-in/'.$trade->request_id.'/payout-details',$this->account($more)); }
     private function accept(TradeInRequest $trade): string
@@ -82,6 +82,24 @@ class TradeInPayoutTest extends TestCase
         $this->actor('buyer');$this->getJson('/api/buyer/trade-in/'.$trade->request_id.'/payout')->assertOk()->assertJsonPath('data.payout.payment_reference','BANK-TEST-REF-001');
         $this->getJson('/api/v1/trade-in/'.$trade->request_id.'/tracking')->assertOk()->assertJsonPath('data.current_status','PAID_OUT');
         $this->save($trade,['expected_version'=>1])->assertUnprocessable();
+    }
+    public function test_reloop_credit_is_added_to_the_sellers_wallet_exactly_once(): void
+    {
+        $trade=$this->offer();
+        $this->save($trade,['method'=>'RELOOP_CREDIT','bank_bin'=>null,'account_number'=>null,'account_name'=>null])
+            ->assertOk()->assertJsonPath('data.details.method','RELOOP_CREDIT');
+        $id=$this->accept($trade);$prepared=$this->prepare($id);
+        $this->assertSame('RELOOP_CREDIT',$prepared['payout_method']);
+        $this->assertNull($prepared['qr_code']);
+        $path='/api/admin/payouts/'.$id.'/reconcile';
+        $body=['amount'=>8000000,'preparation_token'=>$prepared['preparation_token'],'serial_number'=>'CREDIT-SERIAL-001','imei'=>null,'credit_confirmed'=>true];
+        $first=$this->postJson($path,$body)->assertOk()->assertJsonPath('data.payout.status','PAID_OUT')->json('data.device_unit.device_unit_id');
+        $buyer=User::where('email','buyer@reloop.vn')->firstOrFail();
+        $this->assertSame(8000000,(int)WalletAccount::where('user_id',$buyer->user_id)->value('balance'));
+        $this->assertDatabaseHas('wallet_entries',['type'=>'TRADE_IN_CREDIT','amount'=>8000000,'operation_key'=>'trade-in-credit:'.$id]);
+        $this->postJson($path,$body)->assertOk()->assertJsonPath('data.is_duplicate',true)->assertJsonPath('data.device_unit.device_unit_id',$first);
+        $this->assertSame(1,WalletEntry::where('operation_key','trade-in-credit:'.$id)->count());
+        $this->assertSame(8000000,(int)WalletAccount::where('user_id',$buyer->user_id)->value('balance'));
     }
     public function test_another_admin_cannot_duplicate_the_transfer_or_release_a_colleagues_lock(): void
     {

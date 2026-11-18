@@ -114,11 +114,11 @@ class AdminController extends Controller
     public function reconcilePayout(Request $request, string $payoutId): JsonResponse
     {
         $data = $request->validate([
-            'payment_reference' => 'required|string|min:3|max:255',
+            'payment_reference' => 'nullable|string|min:3|max:255',
             'serial_number' => 'required|string|max:100',
             'imei' => 'nullable|string|max:100',
             'preparation_token'=>'required|uuid','amount'=>'required|integer|min:1',
-            'recipient_confirmed'=>'required|accepted','transfer_confirmed'=>'required|accepted',
+            'recipient_confirmed'=>'sometimes|accepted','transfer_confirmed'=>'sometimes|accepted','credit_confirmed'=>'sometimes|accepted',
         ]);
         $result = $this->adminService->approvePayout($payoutId, $request->user()->user_id, $data);
         return $this->successResponse($result, 'Đã ghi nhận giao dịch chi trả được đối soát và nhập kho thiết bị.');

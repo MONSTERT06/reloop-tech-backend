@@ -7,6 +7,14 @@
 .seller-payout-form { margin-top: 22px; }
 .seller-payout-form label { font-size: 15px; }
 .seller-payout-form select { max-width: 100%; }
+.payout-method-options { display: grid; gap: 12px; border: 0; padding: 0; margin: 0 0 20px; }
+.payout-method-options legend { font-weight: 750; margin-bottom: 8px; }
+.payout-method-options > label { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; border: 1px solid var(--line); padding: 16px; cursor: pointer; }
+.payout-method-options input { width: 18px; height: 18px; margin-top: 3px; }
+.payout-method-options span { display: grid; gap: 5px; }
+.payout-method-options small { color: var(--text-secondary); line-height: 1.6; }
+.payout-credit-notice, .payout-credit-summary { border-left: 4px solid var(--brand-primary); background: var(--surface-soft); padding: 17px; margin-block: 16px; }
+.payout-credit-notice p, .payout-credit-summary p { margin-top: 7px; line-height: 1.75; }
 .seller-payout-events { display: grid; gap: 15px; padding: 18px 0; }
 .seller-payout-events p { font-size: 14px; line-height: 1.8; }
 .seller-payout-events small { font-size: 12px; color: var(--text-secondary); }
@@ -17,6 +25,7 @@
 .payout-qr-panel > img { display: block; max-width: 100%; margin: 15px auto; background: white; border: 1px solid var(--line); }
 .payout-qr-panel > strong { display: block; text-align: center; font-size: 28px; color: var(--brand-primary); }
 .payout-qr-panel code { overflow-wrap: anywhere; }
+.payout-credit-panel { background: var(--surface-soft); padding: 22px; border: 1px solid var(--line); }
 .payout-cancel-prepare { border-top: 1px solid var(--line); padding-top: 22px; margin-top: 25px; }
 .payout-cancel-prepare summary { cursor: pointer; font-size: 14px; font-weight: 650; }
 @media (max-width: 600px) {

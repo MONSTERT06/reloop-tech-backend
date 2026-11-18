@@ -13,11 +13,12 @@ class TradeInPayoutController extends Controller
     public function show(Request $r,string $id,TradeInPayoutService $s) { return $this->successResponse($s->seller($r->user(),$id)); }
     public function save(Request $r,string $id,TradeInPayoutService $s)
     {
-        $data=$r->validate(['expected_version'=>'required|integer|min:0','bank_bin'=>['required','string',Rule::in(array_map('strval',array_keys(config('payouts.banks'))))],
-            'account_number'=>['required','string','regex:/^[0-9]{6,19}$/'],
-            'account_name'=>['required','string','min:3','max:100','regex:/^[\p{L} ]+$/u'],'confirmed'=>'required|accepted']);
-        $data['account_name']=mb_strtoupper(trim(preg_replace('/\s+/u',' ',$data['account_name'])));
-        return $this->successResponse($s->save($r->user(),$id,$data),'Đã lưu tài khoản nhận tiền do bạn xác nhận.');
+        $data=$r->validate(['expected_version'=>'required|integer|min:0','method'=>'required|in:BANK_TRANSFER,RELOOP_CREDIT',
+            'bank_bin'=>['nullable','required_if:method,BANK_TRANSFER','string',Rule::in(array_map('strval',array_keys(config('payouts.banks'))))],
+            'account_number'=>['nullable','required_if:method,BANK_TRANSFER','string','regex:/^[0-9]{6,19}$/'],
+            'account_name'=>['nullable','required_if:method,BANK_TRANSFER','string','min:3','max:100','regex:/^[\p{L} ]+$/u'],'confirmed'=>'required|accepted']);
+        if ($data['method']==='BANK_TRANSFER') $data['account_name']=mb_strtoupper(trim(preg_replace('/\s+/u',' ',$data['account_name'])));
+        return $this->successResponse($s->save($r->user(),$id,$data),'Đã lưu phương thức nhận giá trị thu mua.');
     }
     public function detail(Request $r,string $id,TradeInPayoutService $s) { return $this->successResponse($s->admin($r->user(),$id)); }
     public function prepare(Request $r,string $id,TradeInPayoutService $s)

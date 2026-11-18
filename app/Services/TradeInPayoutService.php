@@ -37,13 +37,16 @@ class TradeInPayoutService
             $found = $this->forTrade($id); $payout = $found ? Payout::whereKey($found->payout_id)->lockForUpdate()->firstOrFail() : null;
             if (in_array($trade->status,['REJECTED','CANCELLED','RETURNED','PAID_OUT','COMPLETED'],true) || ($payout && $payout->status !== 'PENDING')) $this->fail('Thông tin nhận tiền đã khóa hoặc hồ sơ không còn chi trả. Liên hệ hỗ trợ nếu có sai sót.');
             if ((int)$trade->payout_details_version !== (int)$data['expected_version']) $this->fail('Thông tin nhận tiền đã thay đổi. Tải lại và kiểm tra trước khi lưu.');
-            $bank = config('payouts.banks.'.$data['bank_bin']);
-            $details = ['method'=>'BANK_TRANSFER','bank_bin'=>$data['bank_bin'],'bank_name'=>$bank['name'],
-                'account_number'=>$data['account_number'],'account_name'=>$data['account_name'],'confirmed_at'=>now()->toIso8601String()];
+            $bank = $data['method']==='BANK_TRANSFER' ? config('payouts.banks.'.$data['bank_bin']) : null;
+            $details = $data['method']==='BANK_TRANSFER'
+                ? ['method'=>'BANK_TRANSFER','bank_bin'=>$data['bank_bin'],'bank_name'=>$bank['name'],
+                    'account_number'=>$data['account_number'],'account_name'=>$data['account_name'],'confirmed_at'=>now()->toIso8601String()]
+                : ['method'=>'RELOOP_CREDIT','confirmed_at'=>now()->toIso8601String()];
             $version = (int)$trade->payout_details_version + 1;
             $trade->payout_details = $details; $trade->payout_details_version = $version; $trade->save();
             if ($payout) $payout->update(['beneficiary'=>$details,'details_version'=>$version]);
-            $this->event($trade,$seller,'BENEFICIARY_UPDATED','Người bán xác nhận thông tin nhận tiền phiên bản '.$version.' · '.$bank['name'].' · ****'.substr($data['account_number'],-4).'.',$payout);
+            $summary = $data['method']==='BANK_TRANSFER' ? $bank['name'].' · ****'.substr($data['account_number'],-4) : 'Ví ReLoop · dùng cho đơn mua trên ReLoop';
+            $this->event($trade,$seller,'BENEFICIARY_UPDATED','Người bán xác nhận phương thức nhận giá trị thu mua phiên bản '.$version.' · '.$summary.'.',$payout);
         },3);
         return $this->seller($seller,$id);
     }
@@ -52,14 +55,16 @@ class TradeInPayoutService
         $payout = Payout::with('acquisition.valuation.inspection.tradeInRequest.user','acquisition.valuation.inspection.tradeInRequest.productModel')->findOrFail($id);
         $trade = $payout->acquisition->valuation->inspection->tradeInRequest;
         $mine = $payout->prepared_by === $admin->user_id;
-        $canPrepare = $payout->status === 'PENDING' && filled($payout->beneficiary);
+        $method = $payout->beneficiary['method'] ?? null;
+        $canPrepare = $payout->status === 'PENDING' && in_array($method,['BANK_TRANSFER','RELOOP_CREDIT'],true);
         $canReconcile = $payout->status === 'PROCESSING' && $mine;
         $memo = 'RP'.substr(str_replace('-','',$payout->payout_id),-20);
         return ['payout'=>$payout, 'beneficiary'=>$payout->beneficiary, 'can_prepare'=>$canPrepare,
             'can_reconcile'=>$canReconcile, 'prepared_by_name'=>$payout->prepared_by ? User::find($payout->prepared_by)?->full_name : null,
             'preparation_token'=>$canReconcile || ($payout->status === 'PAID_OUT' && $mine) ? $payout->preparation_token : null,
-            'transfer_reference'=>$memo, 'qr_code'=>$canReconcile ? VietQrPayload::make($payout->beneficiary['bank_bin'],$payout->beneficiary['account_number'],(int)$payout->amount,$memo) : null,
-            'missing_details'=>!filled($payout->beneficiary), 'events'=>DB::table('trade_in_payout_events')->where('request_id',$trade->request_id)->orderBy('id')->get(['action','note','created_at'])->map(fn ($e) => ['action'=>$e->action,'note'=>$e->note,'created_at'=>\Illuminate\Support\Carbon::parse($e->created_at,config('app.timezone'))->toIso8601String()])];
+            'payout_method'=>$method, 'transfer_reference'=>$memo,
+            'qr_code'=>$canReconcile && $method==='BANK_TRANSFER' ? VietQrPayload::make($payout->beneficiary['bank_bin'],$payout->beneficiary['account_number'],(int)$payout->amount,$memo) : null,
+            'missing_details'=>!in_array($method,['BANK_TRANSFER','RELOOP_CREDIT'],true), 'events'=>DB::table('trade_in_payout_events')->where('request_id',$trade->request_id)->orderBy('id')->get(['action','note','created_at'])->map(fn ($e) => ['action'=>$e->action,'note'=>$e->note,'created_at'=>\Illuminate\Support\Carbon::parse($e->created_at,config('app.timezone'))->toIso8601String()])];
     }
     public function prepare(User $admin, string $id, array $data): array
     {
@@ -71,9 +76,11 @@ class TradeInPayoutService
             if ($payout->status !== 'PENDING') $this->fail('Khoản chi đã được người khác xử lý hoặc đã hoàn tất. Không chuyển tiền thêm.');
             $quote = $payout->acquisition->valuation;
             if ($trade->status !== 'ACCEPTED' || $quote->status !== 'ACCEPTED' || $trade->valuations()->orderByDesc('revision_number')->value('valuation_id') !== $quote->valuation_id || (int)$quote->final_price !== (int)$payout->amount) $this->fail('Khoản chi không khớp báo giá hiện tại đã được khách chấp nhận.');
-            if (!$payout->beneficiary || (int)$payout->details_version !== (int)$data['details_version'] || (int)$payout->amount !== (int)$data['amount']) $this->fail('Người nhận hoặc số tiền đã thay đổi. Tải lại thông tin trước khi tạo QR.');
+            $method=$payout->beneficiary['method']??null;
+            if (!in_array($method,['BANK_TRANSFER','RELOOP_CREDIT'],true) || (int)$payout->details_version !== (int)$data['details_version'] || (int)$payout->amount !== (int)$data['amount']) $this->fail('Phương thức nhận hoặc số tiền đã thay đổi. Tải lại thông tin trước khi tiếp tục.');
             $payout->update(['status'=>'PROCESSING','preparation_token'=>(string)Str::uuid(),'prepared_at'=>now(),'prepared_by'=>$admin->user_id]);
-            $this->event($trade,$admin,'PAYMENT_PREPARED','Đã khóa người nhận phiên bản '.$payout->details_version.' và tạo QR chi trả. Chưa xác nhận đã chuyển tiền.',$payout);
+            $note=$method==='BANK_TRANSFER' ? 'Đã khóa người nhận phiên bản '.$payout->details_version.' và tạo QR chi trả. Chưa xác nhận đã chuyển tiền.' : 'Đã khóa lựa chọn nhận tín dụng Ví ReLoop phiên bản '.$payout->details_version.'. Chưa cộng số dư.';
+            $this->event($trade,$admin,'PAYMENT_PREPARED',$note,$payout);
         },3);
         return $this->admin($admin,$id);
     }

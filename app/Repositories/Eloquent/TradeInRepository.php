@@ -16,6 +16,8 @@ use App\Models\QuoteDecision;
 use App\Models\TestResult;
 use App\Models\TradeInRequest;
 use App\Models\Valuation;
+use App\Models\WalletAccount;
+use App\Models\WalletEntry;
 use App\Repositories\Contracts\TradeInRepositoryInterface;
 use App\Services\LogisticsService;
 use App\Services\ValuationService;
@@ -297,8 +299,13 @@ class TradeInRepository implements TradeInRepositoryInterface
 
         return $query->get()->each(function (Payout $payout) {
             $details = $payout->beneficiary;
-            $payout->setAttribute('beneficiary_ready', filled($details));
-            $payout->setAttribute('bank_summary', $details ? $details['bank_name'].' · ****'.substr($details['account_number'],-4) : null);
+            $method = $details['method'] ?? null;
+            $payout->setAttribute('beneficiary_ready', in_array($method,['BANK_TRANSFER','RELOOP_CREDIT'],true));
+            $payout->setAttribute('payout_method', $method);
+            $payout->setAttribute('payout_summary', $method==='BANK_TRANSFER'
+                ? ($details['bank_name'].' · ****'.substr($details['account_number'],-4))
+                : ($method==='RELOOP_CREDIT' ? 'Tín dụng Ví ReLoop' : null));
+            $payout->setAttribute('bank_summary', $method==='BANK_TRANSFER' ? $payout->payout_summary : null);
         });
     }
 
@@ -312,24 +319,31 @@ class TradeInRepository implements TradeInRepositoryInterface
                 'acquisition.valuation.inspection.gradeAssessments',
             ])->lockForUpdate()->findOrFail($payoutId);
 
+            $method = $payout->beneficiary['method'] ?? null;
+            $reference = $method === 'RELOOP_CREDIT'
+                ? 'WALLET-'.strtoupper(str_replace('-','',$payoutId))
+                : strtoupper(preg_replace('/\s+/','',trim((string)($deviceData['payment_reference'] ?? ''))));
+
             if ($payout->status === 'PAID_OUT' && $payout->device_unit_id &&
-                ($deviceData['payment_reference'] ?? null) === $payout->payment_reference &&
+                $reference === $payout->payment_reference &&
                 ($deviceData['preparation_token'] ?? null) === $payout->preparation_token &&
                 (int)($deviceData['amount'] ?? 0) === (int)$payout->amount &&
                 $payout->prepared_by === $adminId &&
                 DeviceIdentifier::where('device_unit_id',$payout->device_unit_id)->where('serial_number',$deviceData['serial_number'] ?? '')->where('imei',$deviceData['imei'] ?? null)->exists()) {
                 return ['payout'=>$payout->fresh(),'trade_in_request'=>$trade,'device_unit'=>DeviceUnit::findOrFail($payout->device_unit_id),'is_duplicate'=>true];
             }
+            $methodConfirmed = $method === 'BANK_TRANSFER'
+                ? filled($reference) && in_array($deviceData['recipient_confirmed'] ?? null,[true,1,'1'],true) && in_array($deviceData['transfer_confirmed'] ?? null,[true,1,'1'],true)
+                : $method === 'RELOOP_CREDIT' && in_array($deviceData['credit_confirmed'] ?? null,[true,1,'1'],true);
             if ($payout->status !== 'PROCESSING' || $payout->prepared_by !== $adminId || !$payout->beneficiary ||
                 !filled($deviceData['preparation_token'] ?? null) || !hash_equals((string)$payout->preparation_token,(string)$deviceData['preparation_token']) ||
-                blank($deviceData['payment_reference'] ?? null) || blank($deviceData['serial_number'] ?? null) || (int)($deviceData['amount'] ?? 0) !== (int)$payout->amount ||
-                !in_array($deviceData['recipient_confirmed'] ?? null,[true,1,'1'],true) || !in_array($deviceData['transfer_confirmed'] ?? null,[true,1,'1'],true)) {
+                blank($deviceData['serial_number'] ?? null) || (int)($deviceData['amount'] ?? 0) !== (int)$payout->amount || !$methodConfirmed) {
                 throw ValidationException::withMessages([
-                    'payout' => ['Cần khóa thông tin nhận tiền, xác nhận đúng người nhận và giao dịch đã chuyển thành công trước khi ghi nhận chi trả.'],
+                    'payout' => ['Cần khóa phương thức nhận, xác nhận giao dịch chuyển khoản hoặc khoản cộng Ví ReLoop trước khi ghi nhận chi trả.'],
                 ]);
             }
 
-            if (Payout::where('payment_reference',$deviceData['payment_reference'])->where('payout_id','!=',$payoutId)->exists()) throw ValidationException::withMessages(['payment_reference'=>['Mã giao dịch đã được dùng cho khoản chi khác.']]);
+            if (Payout::where('payment_reference',$reference)->where('payout_id','!=',$payoutId)->exists()) throw ValidationException::withMessages(['payment_reference'=>['Mã đối soát đã được dùng cho khoản chi khác.']]);
             if (DeviceIdentifier::where('serial_number',$deviceData['serial_number'])->exists() || (!empty($deviceData['imei']) && DeviceIdentifier::where('imei',$deviceData['imei'])->exists())) throw ValidationException::withMessages(['serial_number'=>['Serial hoặc IMEI đã được nhập kho. Kiểm tra lại thiết bị.']]);
 
             $accepted = $payout->acquisition?->valuation;
@@ -338,8 +352,19 @@ class TradeInRepository implements TradeInRepositoryInterface
                 throw ValidationException::withMessages(['payout' => ['Khoản chi phải khớp báo giá mới nhất đã được chủ thiết bị xác nhận.']]);
             }
 
+            if ($method === 'RELOOP_CREDIT') {
+                WalletAccount::firstOrCreate(['user_id'=>$trade->user_id],['balance'=>0]);
+                $wallet=WalletAccount::where('user_id',$trade->user_id)->lockForUpdate()->firstOrFail();
+                $operation='trade-in-credit:'.$payoutId;
+                if (!WalletEntry::where('operation_key',$operation)->exists()) {
+                    $wallet->increment('balance',(int)$payout->amount); $wallet->refresh();
+                    WalletEntry::create(['wallet_account_id'=>$wallet->id,'operation_key'=>$operation,'direction'=>'CREDIT','type'=>'TRADE_IN_CREDIT',
+                        'amount'=>(int)$payout->amount,'balance_after'=>$wallet->balance,'note'=>'Nhận giá trị thu mua hồ sơ '.$trade->tracking_code.' vào Ví ReLoop']);
+                }
+            }
+
             // 1. Mark Payout PAID_OUT
-            $payout->update(['status' => 'PAID_OUT', 'payment_reference' => $deviceData['payment_reference'] ?? null, 'paid_at' => now(), 'approved_by' => $adminId]);
+            $payout->update(['status' => 'PAID_OUT', 'payment_reference' => $reference, 'paid_at' => now(), 'approved_by' => $adminId]);
 
             // 2. Mark Acquisition COMPLETED
             $acquisition = $payout->acquisition;
@@ -361,8 +386,9 @@ class TradeInRepository implements TradeInRepositoryInterface
                 'physical_status' => 'IN_STOCK',
             ]);
             $payout->update(['device_unit_id'=>$deviceUnit->device_unit_id]);
-            app(\App\Services\TradeInPayoutService::class)->event($trade,$adminId,'PAYMENT_RECONCILED','Quản trị viên xác nhận đã chuyển đúng khoản chi và lưu mã đối soát ngân hàng.',$payout);
-            app(\App\Services\LogisticsService::class)->recordTrackingEvent($trade, 'PAID_OUT', 'Đã chi trả tiền thu mua', 'Đã đối soát khoản chi theo báo giá được người bán xác nhận.');
+            $paidNote=$method==='RELOOP_CREDIT' ? 'Quản trị viên xác nhận đã cộng đúng giá trị báo giá vào Ví ReLoop của người bán.' : 'Quản trị viên xác nhận đã chuyển đúng khoản chi và lưu mã đối soát ngân hàng.';
+            app(\App\Services\TradeInPayoutService::class)->event($trade,$adminId,'PAYMENT_RECONCILED',$paidNote,$payout);
+            app(\App\Services\LogisticsService::class)->recordTrackingEvent($trade, 'PAID_OUT', 'Đã chi trả giá trị thu mua', $method==='RELOOP_CREDIT' ? 'Đã cộng giá trị báo giá vào Ví ReLoop theo lựa chọn của người bán.' : 'Đã đối soát khoản chi theo báo giá được người bán xác nhận.');
 
             // 5. Create DeviceIdentifier
             $serialNumber = $deviceData['serial_number'] ?? ('SN-'.strtoupper(Str::random(10)));
