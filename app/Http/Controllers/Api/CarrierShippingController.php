@@ -3,7 +3,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\{CarrierShipment,Order};
-use App\Services\{CarrierShippingService,GhtkStagingGateway,GhnStagingGateway,ReturnCarrierService};
+use App\Services\{CarrierShippingService,GhtkStagingGateway,GhnStagingGateway,ReturnCarrierService,TradeInCarrierService};
 use Illuminate\Http\Request;
 
 class CarrierShippingController extends Controller
@@ -36,10 +36,10 @@ class CarrierShippingController extends Controller
     public function sync(Request $r,string $id,CarrierShippingService $service){return $this->successResponse($service->present($service->sync($this->shipment($r,$id))));}
     public function cancel(Request $r,string $id,CarrierShippingService $service){$r->validate(['confirmed'=>'accepted']);return $this->successResponse($service->present($service->cancel($this->shipment($r,$id))));}
     public function requestReturn(Request $r,string $id,CarrierShippingService $service){$r->validate(['confirmed'=>'required|accepted']);return $this->successResponse($service->present($service->requestReturn($this->shipment($r,$id))));}
-    public function simulate(Request $r,string $id,CarrierShippingService $service,ReturnCarrierService $returns)
+    public function simulate(Request $r,string $id,CarrierShippingService $service,ReturnCarrierService $returns,TradeInCarrierService $trades)
     {
         $data=$r->validate(['status_id'=>'required|integer']);$shipment=$this->shipment($r,$id);
-        $updated=$shipment->order_return_id ? $returns->simulate($shipment,$data['status_id']) : $service->simulate($shipment,$data['status_id']);
+        $updated=$shipment->order_return_id ? $returns->simulate($shipment,$data['status_id']) : ($shipment->trade_request_id ? $trades->simulate($shipment,$data['status_id']) : $service->simulate($shipment,$data['status_id']));
         return $this->successResponse($service->present($updated));
     }
     public function check(GhtkStagingGateway $gateway,GhnStagingGateway $ghn,CarrierShippingService $service)

@@ -80,6 +80,19 @@ class C2BGhnShippingTest extends TestCase
         $this->assertDatabaseHas('custody_records',['request_id'=>$t->request_id,'holder_type'=>'CUSTOMER','status'=>'RETURNED']);
         $this->assertDatabaseCount('acquisitions',0);$this->assertDatabaseCount('payouts',0);$this->assertDatabaseCount('payments',0);
     }
+    public function test_admin_can_simulate_inbound_staging_progress_before_human_warehouse_intake():void
+    {
+        $t=$this->trade();$this->save($t);[$shipment]=$this->create($t);
+        $path='/api/admin/shipments/'.$shipment['id'].'/simulate';
+        $this->postJson($path,['status_id'=>3])->assertOk()->assertJsonPath('data.status','PICKED_UP');
+        $this->assertSame('IN_TRANSIT',$t->fresh()->logistics_status);
+        $this->postJson($path,['status_id'=>4])->assertOk()->assertJsonPath('data.status','DELIVERING');
+        $this->postJson($path,['status_id'=>5])->assertOk()->assertJsonPath('data.status','DELIVERED');
+        $this->assertSame('WAREHOUSE_ARRIVED',$t->fresh()->logistics_status);
+        $this->postJson('/api/operations/trade-in/'.$t->request_id.'/status',['status'=>'WAREHOUSE_RECEIVED','note'=>'Đã kiểm tra niêm phong và đúng thiết bị'])->assertOk();
+        $this->assertSame('WAREHOUSE_RECEIVED',$t->fresh()->logistics_status);
+        $this->assertDatabaseCount('payments',0);$this->assertDatabaseCount('payouts',0);
+    }
     public function test_dropoff_needs_no_inbound_shipment_but_can_return_via_ghn():void
     {
         $t=$this->trade('DROP_OFF');$this->admin();$this->postJson('/api/trade-in-shipping/'.$t->request_id.'/quote',$this->parcel)->assertUnprocessable();

@@ -106,6 +106,15 @@ class TradeInCarrierService
             $s->update(['operation'=>'CANCEL_REQUESTED']);$this->ghn->request('POST','/v2/switch-status/cancel',['order_codes'=>[$s->carrier_code],'reason_code'=>'GHN-CANCEL-OTHER','reason'=>'Huy van don thu mua thu nghiem ReLoop']);return $this->sync($s);
         }finally{$lock->release();}
     }
+    public function simulate(CarrierShipment $shipment,int $code):CarrierShipment
+    {
+        $this->guard();$shipment->refresh();
+        abort_unless($shipment->mode==='ghn_staging'&&$shipment->trade_request_id&&!$shipment->order_id&&!$shipment->order_return_id,422,'Chỉ mô phỏng vận đơn thu mua GHN staging.');
+        $next=['CREATED'=>[3],'ACCEPTED'=>[3],'PICKING_UP'=>[3],'PICKED_UP'=>[4],'DELIVERY_FAILED'=>[4],'DELIVERY_DELAYED'=>[4],'DELIVERING'=>[5]];
+        if(!in_array($code,$next[$shipment->status]??[],true))$this->fail('Bước mô phỏng không phù hợp trạng thái vận đơn thu mua hiện tại.');
+        $native=[3=>'picked',4=>'delivering',5=>'delivered'][$code];
+        return $this->apply($shipment,$native,now()->toIso8601String(),'GHN_STAGING_ADMIN');
+    }
     private function apply(CarrierShipment $shipment,string $native,string $time,string $source):CarrierShipment
     {
         $map=['ready_to_pick'=>1,'picking'=>12,'money_collect_picking'=>12,'picked'=>3,'storing'=>3,'sorting'=>3,'transporting'=>3,'delivering'=>4,'money_collect_delivering'=>4,'delivered'=>5,'delivery_fail'=>9,'waiting_to_return'=>20,'return'=>20,'return_transporting'=>20,'return_sorting'=>20,'returning'=>20,'return_fail'=>20,'returned'=>21,'cancel'=>-1,'exception'=>13,'lost'=>13,'damage'=>13,'scrap'=>13];
