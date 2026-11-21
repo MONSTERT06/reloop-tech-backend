@@ -8,6 +8,7 @@ use Database\Seeders\InitMasterDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\{Http,Mail};
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -16,6 +17,7 @@ class C2BGhnShippingTest extends TestCase
     use RefreshDatabase;
     private array $remote=[];
     private bool $lostCreateReply=false;
+    private ?array $forcedPreviewError=null;
     private array $parcel=['direction'=>'INBOUND','weight_g'=>700,'length_cm'=>30,'width_cm'=>20,'height_cm'=>10];
     private array $address=['name'=>'NGUOI BAN TEST','phone'=>'0901234567','province'=>'Hồ Chí Minh','ward'=>'Phường Sài Gòn','province_id'=>1000001,'ward_id'=>2000001,'address'=>'20 duong thu nghiem'];
     protected function setUp():void
@@ -27,6 +29,7 @@ class C2BGhnShippingTest extends TestCase
             if(str_ends_with($path,'/shop/all'))$data=['shops'=>[['_id'=>12345,'name'=>'Kho test','phone'=>'0909876543','address'=>'10 kho thu nghiem','status'=>1]]];
             elseif(str_ends_with($path,'/province/all'))$data=[['_id'=>1000001,'name'=>'Hồ Chí Minh','status'=>1]];
             elseif(str_ends_with($path,'/ward/all-by-province-id'))$data=[['_id'=>2000001,'name'=>'Phường Sài Gòn','status'=>1]];
+            elseif(str_ends_with($path,'/preview')&&$this->forcedPreviewError)return Http::response($this->forcedPreviewError,400);
             elseif(str_ends_with($path,'/preview'))$data=['total_fee'=>31000,'fee'=>[],'order_code'=>''];
             elseif(str_ends_with($path,'/create')){$code='C2BTEST'.(count($this->remote)+1);$this->remote[$code]=['order_code'=>$code,'client_order_code'=>$r['client_order_code'],'shop_id'=>12345,'status'=>'ready_to_pick','cod_amount'=>0,'updated_date'=>now()->toIso8601String()];if($this->lostCreateReply)throw new ConnectionException('lost reply after carrier accepted');$data=['order_code'=>$code,'total_fee'=>32000];}
             elseif(str_ends_with($path,'/detail')||str_ends_with($path,'/detail-by-client-code')){$data=$this->remote[$r['order_code']??'']??collect($this->remote)->firstWhere('client_order_code',$r['client_order_code']);}
@@ -91,6 +94,16 @@ class C2BGhnShippingTest extends TestCase
         $this->save($t);$this->admin();$input=['direction'=>'INBOUND','shipping_quote_id'=>$q['id'],'expected_fee'=>31000,'confirmed'=>true];$this->postJson('/api/trade-in-shipping/'.$t->request_id.'/shipment',$input)->assertUnprocessable();
         $q=$this->quote($t);ShippingQuote::find($q['id'])->update(['expires_at'=>now()->subSecond()]);$input['shipping_quote_id']=$q['id'];$this->postJson('/api/trade-in-shipping/'.$t->request_id.'/shipment',$input)->assertUnprocessable();
         $other=User::create(['full_name'=>'Other','email'=>'other-c2b-ship@example.invalid','password_hash'=>bcrypt('test'),'status'=>'ACTIVE']);Sanctum::actingAs($other);$this->getJson('/api/trade-in-shipping/'.$t->request_id)->assertForbidden();$this->assertDatabaseCount('carrier_shipments',0);
+    }
+    public function test_gateway_explains_known_address_errors_and_only_exposes_safe_unknown_codes():void
+    {
+        $this->forcedPreviewError=['code'=>400,'code_message'=>'FROM_ADDRESS_CONFLICT','message'=>'raw provider detail'];
+        try{app(GhnStagingGateway::class)->request('POST','/v2/shipping-order/preview',[]);$this->fail('Expected validation error.');}
+        catch(ValidationException $e){$this->assertStringContainsString('không lặp lại phường/xã',$e->errors()['shipping'][0]);$this->assertStringNotContainsString('raw provider detail',$e->errors()['shipping'][0]);}
+
+        $this->forcedPreviewError=['code'=>400,'code_message'=>'ROUTE_TEMPORARILY_UNAVAILABLE','message'=>'private upstream detail'];
+        try{app(GhnStagingGateway::class)->request('POST','/v2/shipping-order/preview',[]);$this->fail('Expected validation error.');}
+        catch(ValidationException $e){$this->assertStringContainsString('mã ROUTE_TEMPORARILY_UNAVAILABLE',$e->errors()['shipping'][0]);$this->assertStringNotContainsString('private upstream detail',$e->errors()['shipping'][0]);}
     }
     public function test_cancel_does_not_cancel_trade_and_new_attempt_keeps_old_history():void
     {

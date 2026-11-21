@@ -37,14 +37,25 @@ class GhnStagingGateway
                 ->withHeaders(['Token' => config('shipping.ghn_token'), 'ShopId' => (string)config('shipping.ghn_shop_id')])
                 ->send($method, self::BASE.$path, $method === 'GET' ? ['query' => $data] : ['json' => $data]);
             if (!$response->successful() || $response->json('code') !== 200 || !is_array($response->json('data'))) {
-                Log::warning('GHN staging request rejected', ['operation' => $path, 'status' => $response->status()]);
-                $message=match($response->json('code_message')){
+                $codeMessage = $response->json('code_message');
+                $safeCode = is_string($codeMessage) && preg_match('/^[A-Z0-9_]{2,80}$/', $codeMessage) ? $codeMessage : null;
+                Log::warning('GHN staging request rejected', [
+                    'operation' => $path,
+                    'status' => $response->status(),
+                    'carrier_code' => is_int($response->json('code')) ? $response->json('code') : null,
+                    'carrier_message_code' => $safeCode,
+                ]);
+                $message=match($codeMessage){
+                    'PHONE_INVALID'=>'Số điện thoại giao nhận không hợp lệ. Dùng số Việt Nam 10 chữ số bắt đầu bằng 03, 05, 07, 08 hoặc 09.',
                     'FROM_ADDRESS_CONVERT_FAIL'=>'GHN staging chưa nhận diện được địa chỉ kho gửi. Kiểm tra địa chỉ kho hoặc nhóm RELOOP_SHIPPING_ORIGIN_* trong .env.',
+                    'FROM_ADDRESS_CONFLICT'=>'Địa chỉ lấy hàng đang xung đột với phường/xã đã chọn. Chỉ nhập số nhà và tên đường, ví dụ “34 Đường số 6”; không lặp lại phường/xã hoặc tỉnh/thành.',
                     'TO_ADDRESS_CONVERT_FAIL'=>'GHN staging chưa nhận diện được địa chỉ người nhận. Chọn lại tỉnh/thành và phường/xã từ danh mục GHN.',
                     'TO_ADDRESS_CONFLICT'=>'Địa chỉ đường, phường/xã và tỉnh/thành đang bị lặp hoặc không khớp. Chọn lại địa chỉ từ danh mục GHN.',
                     'CLIENT_NOT_OWNER_OF_SHOP'=>'Token GHN staging không có quyền với Shop ID này. Chọn đúng kho thuộc tài khoản thử nghiệm.',
                     'ROUTE_NOT_FOUND_SERVICE','SERVICE_NOT_FOUND_CONFIG_FEE'=>'GHN staging chưa có dịch vụ cho tuyến này. Kiểm tra kho gửi và địa chỉ nhận thử nghiệm.',
-                    default=>$response->status()===401?'GHN staging không chấp nhận token. Kiểm tra token đúng môi trường thử nghiệm và giới hạn IP.':'GHN staging chưa chấp nhận yêu cầu. Kiểm tra token staging, Shop ID, địa chỉ và dịch vụ của kho. Không tự tạo lại nếu chưa xác định kết quả lần trước.',
+                    default=>$response->status()===401
+                        ? 'GHN staging không chấp nhận token. Kiểm tra token đúng môi trường thử nghiệm và giới hạn IP.'
+                        : 'GHN staging chưa chấp nhận yêu cầu'.($safeCode ? ' (mã '.$safeCode.')' : '.').' Kiểm tra địa chỉ, số điện thoại, Shop ID và dịch vụ của kho rồi bấm tính lại phí.',
                 };
                 throw ValidationException::withMessages(['shipping' => [$message]]);
             }
