@@ -19,6 +19,7 @@ export default function CheckoutPage() {
   const [pending, setPending] = useState(false);
   const [review, setReview] = useState(false);
   const submitting = useRef(false);
+  const autoVoucherApplied = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const [quoteResult, setQuoteResult] = useState<{ key: string; quote: ShippingQuote }>();
   const [quoting, setQuoting] = useState(false);
@@ -33,6 +34,12 @@ export default function CheckoutPage() {
   const benefits = useCheckoutBenefits(items.map(item => item.listing_id), input.shipping_method, input.reward_code, input.use_wallet, { shipping_quote_id: quote?.id, shipping_address: input.shipping_address });
   const discount = benefits.data?.shipping_discount || 0;
   const walletApplied = benefits.data?.wallet_applied || 0;
+  useEffect(() => {
+    const recommended = benefits.data?.recommended_code;
+    if (!recommended || input.reward_code || autoVoucherApplied.current) return;
+    autoVoucherApplied.current = true;
+    setInput(current => ({ ...current, reward_code: recommended }));
+  }, [benefits.data?.recommended_code, input.reward_code]);
   useEffect(() => {
     if (!getAccessToken()) { router.replace(loginUrl(window.location.pathname + window.location.search)); return; }
     let active = true;
@@ -105,7 +112,7 @@ export default function CheckoutPage() {
         <CheckoutBenefitsPanel {...benefits} waitingMessage={carrierSelected && !quote ? "Tính phí GHN trước để kiểm tra voucher giao hàng và số dư ví cho đơn này." : undefined} disabled={pending} code={input.reward_code} useWallet={input.use_wallet} onCode={code => { setInput(current => ({ ...current, reward_code: code })); setReview(false); }} onWallet={use_wallet => { setInput(current => ({ ...current, use_wallet })); setReview(false); }} />
         <section className="checkout-panel"><h2><CreditCard size={22} />Phương thức thanh toán</h2><div className="checkout-choices">{options.payment_methods.map(method => <label key={method.code} className={input.payment_method === method.code ? "selected" : ""}><input type="radio" name="payment_method" value={method.code} checked={input.payment_method === method.code} onChange={() => { setInput({ ...input, payment_method: method.code }); setReview(false); }} /><span><strong>{method.name}</strong><small>{method.description}</small></span></label>)}</div></section>
       </div>
-      <aside className="checkout-summary"><h2>Đơn hàng của bạn <span>({items.length} thiết bị)</span></h2><ul>{items.map(item => <li key={item.item_id}><div><strong>{item.listing.title}</strong><small>{item.listing.grade_label_vn} · Số lượng: 1</small></div><b>{money(item.listing.price)}</b></li>)}</ul><dl><div><dt>Tạm tính</dt><dd>{money(subtotal)}</dd></div><div><dt>Phí vận chuyển</dt><dd>{carrierSelected && !quote ? "Chưa tính" : money(fee)}</dd></div>{discount>0&&<div><dt>Voucher giao hàng</dt><dd>−{money(discount)}</dd></div>}{walletApplied>0&&<div><dt>Thanh toán từ Ví ReLoop</dt><dd>−{money(walletApplied)}</dd></div>}<div className="checkout-grand-total"><dt>Còn phải thanh toán</dt><dd>{carrierSelected && !quote ? "Chờ phí vận chuyển" : benefits.loading ? "Đang kiểm tra…" : money(benefits.data?.total_amount ?? subtotal + fee)}</dd></div></dl>
+      <aside className="checkout-summary"><h2>Đơn hàng của bạn <span>({items.length} thiết bị)</span></h2><ul>{items.map(item => <li key={item.item_id}><div><strong>{item.listing.title}</strong><small>{item.listing.grade_label_vn} · Số lượng: 1</small></div><b>{money(item.listing.price)}</b></li>)}</ul><dl><div><dt>Tạm tính</dt><dd>{money(subtotal)}</dd></div><div><dt>Phí vận chuyển</dt><dd>{carrierSelected && !quote ? "Chưa tính" : money(fee)}</dd></div>{discount>0?<div><dt>Voucher giao hàng</dt><dd>−{money(discount)}</dd></div>:benefits.data&&<div><dt>Voucher giao hàng</dt><dd>Chưa có giảm giá</dd></div>}{walletApplied>0&&<div><dt>Thanh toán từ Ví ReLoop</dt><dd>−{money(walletApplied)}</dd></div>}<div className="checkout-grand-total"><dt>Còn phải thanh toán</dt><dd>{carrierSelected && !quote ? "Chờ phí vận chuyển" : benefits.loading ? "Đang kiểm tra…" : money(benefits.data?.total_amount ?? subtotal + fee)}</dd></div></dl>
         <p className="checkout-help">{benefits.data?.total_amount === 0 ? "Số dư ví đã đủ thanh toán đơn này. Bạn không cần chuyển khoản hoặc trả thêm khi nhận hàng." : input.payment_method === "COD" ? "Bạn trả đủ tổng tiền khi nhận hàng. Đơn được chuyển sang chờ xác nhận giao hàng sau khi đặt." : "Sau khi đặt hàng, bạn sẽ thấy QR và thời hạn thanh toán 10 phút. Không thanh toán khi đơn đã hết hạn."}</p>
         <button className="btn-primary checkout-place-order" disabled={pending || benefits.loading || !benefits.data || !!benefits.data.selected_error || (carrierSelected && !quote)} type="submit">{pending ? "Đang đặt hàng…" : review ? "Xác nhận đặt hàng" : "Kiểm tra đơn hàng"}</button>
         {review && <button type="button" disabled={pending} className="checkout-text-button mt-4" onClick={() => setReview(false)}>Quay lại chỉnh sửa</button>}

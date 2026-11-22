@@ -14,7 +14,7 @@ class TradeInQuoteController extends Controller
 
     public function revise(Request $request, string $id, TradeInQuoteService $quotes)
     {
-        $data = $request->validate(['expected_valuation_id' => 'required|uuid', 'final_price' => 'required|integer|min:1|max:999999999999',
+        $data = $request->validate(['expected_valuation_id' => 'required|uuid', 'final_price' => 'required|integer|min:1000|max:999999999999|multiple_of:1000',
             'reason' => 'required|string|min:10|max:2000', 'valid_hours' => 'sometimes|integer|min:1|max:168', 'confirmed' => 'required|accepted']);
         $quote = $quotes->revise($request->user(), $id, $data);
         return $this->successResponse($quotes->present($quote), 'Đã phát hành báo giá mới. Chờ khách xác nhận lại.', 201);

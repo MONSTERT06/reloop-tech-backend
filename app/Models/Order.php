@@ -28,6 +28,7 @@ class Order extends Model
         'checkout_key', 'checkout_hash', 'confirmation_sent_at', 'receipt_sent_at', 'email_status',
         'learning_reward_id', 'shipping_discount',
         'wallet_applied',
+        'buyer_received_at',
     ];
 
     protected $casts = [
@@ -39,6 +40,7 @@ class Order extends Model
         'payment_expires_at' => 'datetime',
         'confirmation_sent_at' => 'datetime',
         'receipt_sent_at' => 'datetime',
+        'buyer_received_at' => 'datetime',
     ];
     protected $hidden = ['checkout_key', 'checkout_hash'];
     protected $appends = ['cancellation_mode'];

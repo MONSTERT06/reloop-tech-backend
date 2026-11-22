@@ -121,11 +121,13 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 Route::middleware(['auth:sanctum', 'role:BUYER'])->prefix('buyer')->group(function () {
     Route::get('/orders/{id}', [\App\Http\Controllers\Api\CheckoutController::class, 'show'])->whereUuid('id');
+    Route::post('/orders/{id}/received', [\App\Http\Controllers\Api\CheckoutController::class, 'received'])->whereUuid('id')->middleware('throttle:10,1,order-received:');
     Route::post('/orders/{id}/email', [\App\Http\Controllers\Api\CheckoutController::class, 'email'])->whereUuid('id')->middleware('throttle:3,1,order-email:');
     Route::post('/checkout/benefits', [\App\Http\Controllers\Api\CheckoutController::class, 'benefits']);
     Route::get('/payout-banks', [\App\Http\Controllers\Api\TradeInPayoutController::class,'banks']);
     Route::get('/trade-in/{id}/payout', [\App\Http\Controllers\Api\TradeInPayoutController::class,'show'])->whereUuid('id');
     Route::put('/trade-in/{id}/payout-details', [\App\Http\Controllers\Api\TradeInPayoutController::class,'save'])->whereUuid('id');
+    Route::post('/trade-in/{id}/payout-received', [\App\Http\Controllers\Api\TradeInPayoutController::class,'received'])->whereUuid('id')->middleware('throttle:10,1,payout-received:');
     Route::post('/orders/{id}/sandbox-payment', [\App\Http\Controllers\Api\CheckoutController::class, 'sandbox'])->whereUuid('id')->middleware('throttle:10,1,sandbox-payment:');
     Route::post('/orders/{id}/cancel', [OrderCancellationController::class, 'store'])->whereUuid('id')->middleware('throttle:10,1,order-cancel:');
     Route::get('/reviews', [ReviewController::class, 'mine']);

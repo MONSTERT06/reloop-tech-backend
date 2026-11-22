@@ -149,4 +149,20 @@ class TradeInPayoutTest extends TestCase
         Mail::fake();$this->postJson($path,$body)->assertOk()->assertJsonPath('data.is_duplicate',true);
         Mail::assertSent(TradeInPayoutMail::class,1);$this->assertNotNull(Payout::findOrFail($id)->receipt_sent_at);$this->assertDatabaseCount('device_units',1);
     }
+    public function test_seller_can_report_after_three_days_and_confirm_received_once(): void
+    {
+        $trade=$this->offer();$this->save($trade)->assertOk();$id=$this->accept($trade);
+        Payout::whereKey($id)->update(['created_at'=>now()->subDays(4)]);
+        $this->getJson('/api/buyer/trade-in/'.$trade->request_id.'/payout')->assertOk()->assertJsonPath('data.can_report_delay',true);
+        $this->postJson('/api/buyer/trade-in/'.$trade->request_id.'/payout-received')->assertUnprocessable();
+
+        $prepared=$this->prepare($id);
+        $this->postJson('/api/admin/payouts/'.$id.'/reconcile',$this->confirmation($prepared))->assertOk();
+        $this->actor('buyer');
+        $this->postJson('/api/buyer/trade-in/'.$trade->request_id.'/payout-received')->assertOk()
+            ->assertJsonPath('data.can_report_delay',false)
+            ->assertJsonPath('data.payout.status','PAID_OUT');
+        $this->postJson('/api/buyer/trade-in/'.$trade->request_id.'/payout-received')->assertOk();
+        $this->assertSame(1,DB::table('trade_in_payout_events')->where('request_id',$trade->request_id)->where('action','SELLER_RECEIPT_CONFIRMED')->count());
+    }
 }

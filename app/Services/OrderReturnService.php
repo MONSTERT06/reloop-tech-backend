@@ -29,6 +29,7 @@ class OrderReturnService
         $at=$this->deliveredAt($order); $until=$at?->copy()->addDays(config('after_sales.request_days'));
         $open=!in_array($order->status,['CANCELLED','EXPIRED','PENDING_PAYMENT','REFUNDED']) && !in_array($order->cancellation?->status,['REQUESTED','APPROVED']);
         return ['delivered_at'=>$at?->toIso8601String(),'request_until'=>$until?->toIso8601String(),'request_days'=>config('after_sales.request_days'),'ship_days'=>config('after_sales.ship_days'),
+            'buyer_received_at'=>$order->buyer_received_at?->toIso8601String(),'can_confirm_received'=>(bool)$at && !$order->buyer_received_at,
             'can_return'=>$open && $until && now()->lte($until),'can_report_missing'=>$open && !$at && ($order->fulfillment?->status==='SHIPPED'||$order->status==='SHIPPED'),
             'cases'=>OrderReturn::where('order_id',$order->order_id)->whereNotIn('status',['REJECTED','CANCELLED'])->get(['return_id','listing_id','status'])->toArray()];
     }

@@ -11,8 +11,11 @@ class TradeInPayoutController extends Controller
 {
     public function banks() { return $this->successResponse(array_values(config('payouts.banks'))); }
     public function show(Request $r,string $id,TradeInPayoutService $s) { return $this->successResponse($s->seller($r->user(),$id)); }
+    public function received(Request $r,string $id,TradeInPayoutService $s) { return $this->successResponse($s->confirmReceived($r->user(),$id),'Đã xác nhận bạn nhận đủ giá trị thu mua.'); }
     public function save(Request $r,string $id,TradeInPayoutService $s)
     {
+        // Legacy forms only collected bank fields; treat those submissions as bank transfer.
+        $r->merge(['method'=>$r->input('method','BANK_TRANSFER')]);
         $data=$r->validate(['expected_version'=>'required|integer|min:0','method'=>'required|in:BANK_TRANSFER,RELOOP_CREDIT',
             'bank_bin'=>['nullable','required_if:method,BANK_TRANSFER','string',Rule::in(array_map('strval',array_keys(config('payouts.banks'))))],
             'account_number'=>['nullable','required_if:method,BANK_TRANSFER','string','regex:/^[0-9]{6,19}$/'],

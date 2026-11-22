@@ -67,7 +67,7 @@ class TradeInOperationsController extends Controller
     public function inspect(Request $request, string $id, InspectorService $inspector)
     {
         $data = $request->validate([
-            'final_price' => 'required|numeric|min:0', 'policy_id' => 'required|integer|exists:grading_policies,policy_id',
+            'final_price' => 'required|integer|min:1000|multiple_of:1000', 'policy_id' => 'required|integer|exists:grading_policies,policy_id',
             'results' => 'required|array|min:1|max:20', 'results.*.component_name' => 'required|string|max:100',
             'results.*.pass_status' => 'required|boolean', 'results.*.note' => 'required|string|max:1000',
         ]);
@@ -82,7 +82,7 @@ class TradeInOperationsController extends Controller
             $policy = GradingPolicy::findOrFail($data['policy_id']);
             $inspector->assessGrade($inspection->inspection_id, $policy->policy_id, $policy->grade_code);
 
-            return $inspector->issueValuation($inspection->inspection_id, (float) $data['final_price'], 48, $request->user()->user_id);
+            return $inspector->issueValuation($inspection->inspection_id, (int) $data['final_price'], 48, $request->user()->user_id);
         });
 
         return $this->successResponse($offer, 'Đã lưu biên bản kiểm định và gửi báo giá chính thức cho khách.', 201);

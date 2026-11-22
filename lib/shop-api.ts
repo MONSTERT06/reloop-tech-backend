@@ -60,7 +60,9 @@ export interface Order {
   total_amount: string | number;
   status: string;
   created_at: string;
-  return_policy?: {can_return:boolean;can_report_missing:boolean;request_until?:string;request_days:number;ship_days:number;cases?:{return_id:string;listing_id:string;status:string}[]};
+  buyer_received_at?: string | null;
+  payment_evidence?: {provider:string;amount:number;reference:string;confirmed_at?:string|null} | null;
+  return_policy?: {can_return:boolean;can_report_missing:boolean;can_confirm_received?:boolean;buyer_received_at?:string|null;request_until?:string;request_days:number;ship_days:number;cases?:{return_id:string;listing_id:string;status:string}[]};
   fulfillment?: { status: string; carrier?: string; tracking_code?: string } | null;
   items: { order_item_id?: string; listing_id: string; product_name: string; unit_price: string | number; price_at_purchase: string | number }[];
 }

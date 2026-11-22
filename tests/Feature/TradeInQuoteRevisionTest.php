@@ -111,4 +111,12 @@ class TradeInQuoteRevisionTest extends TestCase
         $this->assertDatabaseHas('payouts', ['payout_id' => $payoutId, 'status' => 'PENDING']);
         $this->assertDatabaseCount('device_units', 0);
     }
+    public function test_quote_prices_must_be_exact_thousand_vnd_integers(): void
+    {
+        $first=$this->quote();$this->actor('ADMIN');
+        $this->postJson('/api/admin/trade-in/'.$first->request_id.'/quotes',$this->revision($first,13999999))
+            ->assertUnprocessable()->assertJsonValidationErrors('final_price');
+        $this->postJson('/api/admin/trade-in/'.$first->request_id.'/quotes',$this->revision($first,14000000))
+            ->assertCreated()->assertJsonPath('data.final_price','14000000');
+    }
 }

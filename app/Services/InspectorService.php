@@ -84,7 +84,7 @@ class InspectorService
     /**
      * Issue valuation with 48 hours validity.
      */
-    public function issueValuation(string $inspectionId, float $finalPrice, int $validHours = 48, ?string $issuerId = null): mixed
+    public function issueValuation(string $inspectionId, int $finalPrice, int $validHours = 48, ?string $issuerId = null): mixed
     {
         return DB::transaction(function () use ($inspectionId, $finalPrice, $validHours, $issuerId) {
             $inspection = Inspection::findOrFail($inspectionId);

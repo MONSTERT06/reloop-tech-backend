@@ -3,7 +3,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Order, PaymentTransaction};
-use App\Services\{CheckoutService, OrderMailService, PaymentService};
+use App\Services\{CheckoutService, OrderMailService, OrderReceiptService, PaymentService};
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -25,7 +25,8 @@ class CheckoutController extends Controller
             'reward_code' => 'nullable|string|max:40', 'use_wallet' => 'sometimes|boolean']);
         return $this->successResponse($checkout->benefits($request->user(), $data));
     }
-    public function show(Request $request, string $id, CheckoutService $checkout) { $order=$checkout->show($request->user(), $id); $order->setAttribute('return_policy',app(\App\Services\OrderReturnService::class)->policy($order)); return $this->successResponse($order); }
+    public function show(Request $request, string $id, CheckoutService $checkout) { return $this->orderResponse($checkout->show($request->user(), $id)); }
+    public function received(Request $request, string $id, OrderReceiptService $receipts) { return $this->orderResponse($receipts->confirm($request->user(), $id), 'Đã xác nhận bạn nhận được đơn hàng.'); }
     public function email(Request $request, string $id, CheckoutService $checkout, OrderMailService $mail)
     {
         $order = $checkout->show($request->user(), $id);
@@ -47,5 +48,22 @@ class CheckoutController extends Controller
         $txn = PaymentTransaction::whereHas('payment', fn ($q) => $q->where('order_id', $id))->where('provider', 'BANKING')->latest()->firstOrFail();
         if (\App\Models\PaymentCallback::where('idempotency_key', 'bank:'.$data['bank_reference'])->where('transaction_id', '!=', $txn->transaction_id)->exists()) throw ValidationException::withMessages(['bank_reference' => ['Mã giao dịch này đã được đối soát cho đơn khác.']]);
         return $this->successResponse($payments->handleCallback(['transaction_code' => $txn->transaction_code, 'amount' => $data['amount'], 'status' => 'SUCCESS', 'idempotency_key' => 'bank:'.$data['bank_reference'], 'bank_reference' => $data['bank_reference'], 'confirmed_by' => $request->user()->user_id]));
+    }
+
+    private function orderResponse(Order $order, string $message = 'OK')
+    {
+        $order->loadMissing(['items', 'payments.transactions', 'fulfillment', 'cancellation']);
+        $order->setAttribute('return_policy', app(\App\Services\OrderReturnService::class)->policy($order));
+        $transaction = PaymentTransaction::whereHas('payment', fn ($query) => $query->where('order_id', $order->order_id))
+            ->where('status', 'SUCCESS')->latest('updated_at')->first();
+        $callback = $transaction?->callbacks()->whereNotNull('processed_at')->latest('processed_at')->first();
+        $payload = $callback?->payload ?? [];
+        $order->setAttribute('payment_evidence', $transaction ? [
+            'provider' => $transaction->provider,
+            'amount' => (int) $transaction->amount,
+            'reference' => $payload['bank_reference'] ?? $payload['referenceCode'] ?? $transaction->transaction_code,
+            'confirmed_at' => ($callback?->processed_at ?? $transaction->updated_at)?->toIso8601String(),
+        ] : null);
+        return $this->successResponse($order, $message);
     }
 }

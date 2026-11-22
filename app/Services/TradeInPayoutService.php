@@ -24,14 +24,35 @@ class TradeInPayoutService
     {
         $trade = TradeInRequest::where('user_id', $seller->user_id)->findOrFail($id);
         $payout = $this->forTrade($id);
+        $confirmedAt = DB::table('trade_in_payout_events')->where('request_id',$id)->where('action','SELLER_RECEIPT_CONFIRMED')->value('created_at');
+        $dueAt = $payout?->created_at?->copy()->addDays(3);
+        $payoutData = $payout?->only(['payout_id','amount','status','payment_reference','paid_at','prepared_at','email_status','created_at']);
+        if ($payoutData) $payoutData += [
+            'due_at'=>$dueAt?->toIso8601String(),
+            'seller_confirmed_at'=>$confirmedAt ? \Illuminate\Support\Carbon::parse($confirmedAt,config('app.timezone'))->toIso8601String() : null,
+        ];
         return ['request_id'=>$id, 'details'=>$trade->payout_details, 'details_version'=>(int)$trade->payout_details_version,
             'can_edit'=>!in_array($trade->status, ['REJECTED','CANCELLED','RETURNED','PAID_OUT','COMPLETED'], true) && (!$payout || $payout->status === 'PENDING'),
-            'payout'=>$payout?->only(['payout_id','amount','status','payment_reference','paid_at','prepared_at','email_status']),
+            'payout'=>$payoutData,
+            'can_report_delay'=>(bool)($payout && $payout->status !== 'PAID_OUT' && $dueAt && now()->gte($dueAt)),
             'events'=>DB::table('trade_in_payout_events')->where('request_id',$id)->orderBy('id')->get(['action','note','created_at'])->map(fn ($e) => ['action'=>$e->action,'note'=>$e->note,'created_at'=>\Illuminate\Support\Carbon::parse($e->created_at, config('app.timezone'))->toIso8601String()]),
             'mail_preview_url'=>app()->environment('local') ? config('checkout.mail_preview_url') : null];
     }
+    public function confirmReceived(User $seller, string $id): array
+    {
+        DB::transaction(function () use ($seller,$id) {
+            $trade=TradeInRequest::where('user_id',$seller->user_id)->whereKey($id)->lockForUpdate()->firstOrFail();
+            $found=$this->forTrade($id);
+            $payout=$found ? Payout::whereKey($found->payout_id)->lockForUpdate()->firstOrFail() : null;
+            if (!$payout || $payout->status !== 'PAID_OUT') $this->fail('Chỉ xác nhận sau khi ReLoop đã đối soát khoản chi thành công.');
+            if (DB::table('trade_in_payout_events')->where('request_id',$id)->where('action','SELLER_RECEIPT_CONFIRMED')->exists()) return;
+            $this->event($trade,$seller,'SELLER_RECEIPT_CONFIRMED','Người bán xác nhận đã nhận đủ giá trị thu mua.',$payout);
+        },3);
+        return $this->seller($seller,$id);
+    }
     public function save(User $seller, string $id, array $data): array
     {
+        $data['method'] = $data['method'] ?? 'BANK_TRANSFER';
         DB::transaction(function () use ($seller, $id, $data) {
             $trade = TradeInRequest::where('user_id',$seller->user_id)->whereKey($id)->lockForUpdate()->firstOrFail();
             $found = $this->forTrade($id); $payout = $found ? Payout::whereKey($found->payout_id)->lockForUpdate()->firstOrFail() : null;

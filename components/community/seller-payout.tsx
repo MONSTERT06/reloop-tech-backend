@@ -13,7 +13,8 @@ type PayoutMethod = "BANK_TRANSFER" | "RELOOP_CREDIT";
 type Recipient = { method: PayoutMethod; bank_bin?: string; bank_name?: string; account_number?: string; account_name?: string };
 type SellerPayoutData = {
   details: Recipient | null; details_version: number; can_edit: boolean;
-  payout: { payout_id: string; amount: string | number; status: string; payment_reference?: string; paid_at?: string; email_status: string } | null;
+  payout: { payout_id: string; amount: string | number; status: string; payment_reference?: string; paid_at?: string; due_at?: string; seller_confirmed_at?: string; email_status: string } | null;
+  can_report_delay: boolean;
   events: { action: string; note: string; created_at: string }[]; mail_preview_url?: string;
 };
 
@@ -43,6 +44,12 @@ export function SellerPayout({ requestId }: { requestId: string }) {
       setEditing(false); setNotice("Đã lưu phương thức nhận giá trị thu mua.");
     } catch (error) { setError(error); } finally { setPending(false); }
   }
+  async function confirmReceived() {
+    if (pending) return;
+    setPending(true); setError(null); setNotice("");
+    try { setData(await apiRequest<SellerPayoutData>(`/buyer/trade-in/${requestId}/payout-received`, { method: "POST", body: "{}" })); setNotice("Đã xác nhận bạn nhận đủ giá trị thu mua."); }
+    catch (error) { setError(error); } finally { setPending(false); }
+  }
   const payout = data?.payout;
   const credit = data?.details?.method === "RELOOP_CREDIT";
   return <section id={`seller-payout-${requestId}`} className="checkout-panel seller-payout"><h2><Landmark size={22} />Nhận tiền bán thiết bị</h2>
@@ -51,6 +58,9 @@ export function SellerPayout({ requestId }: { requestId: string }) {
     {!data && !error && <p role="status">Đang tải thông tin nhận tiền…</p>}
     {data && <>
       {payout && <div className="seller-payout-status"><strong>{payout.status === "PAID_OUT" ? "Đã đối soát chi trả" : payout.status === "PROCESSING" ? (credit ? "ReLoop đang cộng tín dụng" : "ReLoop đang thực hiện chuyển khoản") : data.details ? "Đã chấp nhận giá · Chờ chi trả" : "Cần chọn phương thức nhận"}</strong><b>{money(payout.amount)}</b>{payout.status === "PAID_OUT" ? <><p>Mã đối soát: {payout.payment_reference}</p><p>{payout.paid_at && new Date(payout.paid_at).toLocaleString("vi-VN")}</p></> : <p>{credit ? "Tín dụng chưa được cộng vào ví. Lựa chọn được khóa khi nhân viên bắt đầu xử lý." : "Chưa có xác nhận chuyển tiền thành công. Thông tin nhận tiền được khóa khi nhân viên bắt đầu chi trả."}</p>}</div>}
+      {payout?.status !== "PAID_OUT" && payout?.due_at && <p className="checkout-help">ReLoop dự kiến hoàn tất chi trả trong 3 ngày kể từ khi tạo khoản chi, chậm nhất {new Date(payout.due_at).toLocaleString("vi-VN")}.</p>}
+      {payout?.status === "PAID_OUT" && <div className="checkout-action-row mt-4">{payout.seller_confirmed_at ? <p className="admin-success">Bạn đã xác nhận nhận tiền lúc {new Date(payout.seller_confirmed_at).toLocaleString("vi-VN")}.</p> : <button type="button" className="btn-primary" disabled={pending} onClick={confirmReceived}>{pending ? "Đang xác nhận…" : "Tôi đã nhận đủ tiền"}</button>}</div>}
+      {data.can_report_delay && <p className="admin-warning mt-4">Đã quá 3 ngày nhưng khoản chi chưa hoàn tất. <Link href={`/support/cases/new?kind=C2B&request=${requestId}&reason=PAYOUT_DELAY`}>Báo chưa nhận được tiền →</Link></p>}
       {data.details && !editing && (credit ? <div className="payout-credit-summary"><strong>Tín dụng Ví ReLoop</strong><p>Nhận đúng {payout ? money(payout.amount) : "giá trị báo giá"} vào ví để thanh toán tiền hàng trên ReLoop. Số dư này không rút ra ngân hàng.</p></div> : <><dl className="payment-bank"><div><dt>Ngân hàng nhận</dt><dd>{data.details.bank_name}</dd></div><div><dt>Số tài khoản</dt><dd>{data.details.account_number}</dd></div><div><dt>Chủ tài khoản</dt><dd>{data.details.account_name}</dd></div></dl><p className="checkout-help">Thông tin do bạn cung cấp. ReLoop kiểm tra người thụ hưởng trên ứng dụng ngân hàng trước khi chuyển.</p></>)}
       {data.can_edit && !editing && <button type="button" className="btn-secondary mt-4" onClick={edit}>{data.details ? "Thay đổi phương thức nhận" : "Chọn phương thức nhận"}</button>}
       {data.can_edit && editing && <form className="support-form seller-payout-form" onSubmit={save}>

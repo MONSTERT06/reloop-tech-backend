@@ -163,7 +163,7 @@ class TradeInRepository implements TradeInRepositoryInterface
         ]);
     }
 
-    public function createValuation(string $inspectionId, float $finalPrice, int $validHours = 48): Valuation
+    public function createValuation(string $inspectionId, int $finalPrice, int $validHours = 48): Valuation
     {
         return Valuation::create([
             'inspection_id' => $inspectionId,

@@ -28,7 +28,7 @@ interface TradeInRepositoryInterface
 
     public function recordGradeAssessment(string $inspectionId, int $policyId, string $gradeCode): void;
 
-    public function createValuation(string $inspectionId, float $finalPrice, int $validHours = 48): mixed;
+    public function createValuation(string $inspectionId, int $finalPrice, int $validHours = 48): mixed;
 
     public function respondToValuation(string $identifier, string $decision, string $userId, ?string $reason = null, array $returnDetails = [], ?string $expectedValuationId = null): array;
 

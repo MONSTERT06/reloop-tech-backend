@@ -96,13 +96,13 @@ class InspectorController extends Controller
     public function issueValuation(Request $request, string $inspectionId): JsonResponse
     {
         $data = $request->validate([
-            'final_price' => 'required|numeric|min:0',
+            'final_price' => 'required|integer|min:1000|multiple_of:1000',
             'valid_hours' => 'nullable|integer|min:1|max:168',
         ]);
 
         $valuation = $this->inspectorService->issueValuation(
             $inspectionId,
-            (float) $data['final_price'],
+            (int) $data['final_price'],
             $data['valid_hours'] ?? 48,
             $request->user()->user_id
         );
