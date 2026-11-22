@@ -49,9 +49,20 @@ class AssistantChatController extends Controller {
             $contextListing=$d['listing_id']??null;
             $previous=$recent->where('role','ASSISTANT')->filter(fn($m)=>isset($m->payload['query_filters']))->last();
             $lookup=$knowledge->retrieve($d['body'],$contextListing,$previous?->payload['query_filters']??[]);$sources=$lookup['sources'];$products=$lookup['products'];$mode='SEARCH';$needsHuman=false;$needsLogin=false;$generated=null;$agentAction=null;
+            $previousProductMessage=$recent->where('role','ASSISTANT')->filter(fn($m)=>!empty($m->payload['products']))->last();$previousProducts=$previousProductMessage?->payload['products']??[];
             if($private){
                 $answer=$private['answer'];$sources=$private['sources'];$products=[];$mode='ACCOUNT';
                 if($user&&!empty($d['order_id'])&&$agent->wantsCancellation($d['body'])){$prepared=$agent->prepareCancellation($thread,$user,$d['order_id'],$d['body']);$answer=$prepared['answer'];$agentAction=$prepared['action'];if($agentAction)$mode='AGENT';}
+            }
+            elseif($agent->wantsCheckout($d['body'])){
+                $sources=[];$products=[];$mode='GUIDANCE';
+                if(!$user){$answer='Bạn cần đăng nhập để Agent kiểm tra giỏ và chuẩn bị checkout của chính bạn.';$needsLogin=true;}
+                else{$prepared=$agent->prepareCheckout($thread,$user);$answer=$prepared['answer'];$agentAction=$prepared['action'];if($agentAction)$mode='AGENT';}
+            }
+            elseif($agent->wantsAddToCart($d['body'])){
+                $sources=[];$products=$products?:$previousProducts;$mode='GUIDANCE';
+                if(!$user){$answer='Bạn cần đăng nhập trước khi Agent được phép thay đổi giỏ hàng.';$needsLogin=true;}
+                else{$listingId=$agent->selectListing($d['body'],$contextListing,$products,$previousProducts);if(!$listingId){$answer=count($products)>1?'Mình thấy nhiều máy. Hãy nói “máy đầu tiên”, “máy thứ hai”, “máy thứ ba” hoặc bấm nút thêm giỏ ngay trên đúng sản phẩm.':'Mình chưa xác định được chiếc máy cụ thể. Hãy mở sản phẩm hoặc yêu cầu tìm máy trước khi thêm giỏ.';}else{$prepared=$agent->prepareAddToCart($thread,$user,$listingId);$answer=$prepared['answer'];$agentAction=$prepared['action'];if($agentAction)$mode='AGENT';}}
             }
             elseif(!empty($d['order_id'])||!empty($d['request_id'])||$lookup['intent']==='ORDER'){
                 $answer=$user?'Chọn một đơn mua hoặc hồ sơ thu mua bên dưới để mình kiểm tra trạng thái vừa cập nhật. Mình không tự hủy đơn hoặc xác nhận thanh toán.':'Bạn cần đăng nhập để xem đơn hàng và hồ sơ thu mua của chính mình. Mình không tra cứu dữ liệu cá nhân chỉ bằng mã đơn do người khác cung cấp.';$needsLogin=!$user;$sources=[];$products=[];$mode='ACCOUNT_SELECT';

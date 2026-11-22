@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\{AssistantAgentAction, AssistantMessage, Order, User};
+use App\Models\{AssistantAgentAction, AssistantMessage, CartItem, DevicePassport, DeviceUnit, Listing, Order, PassportVersion, ProductModel, User};
 use Database\Seeders\InitMasterDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -36,6 +36,22 @@ class AssistantAgentTest extends TestCase
         return Order::create(['buyer_id' => $this->buyer->user_id, 'status' => $status, 'total_amount' => 8900000, 'payment_method' => 'COD']);
     }
 
+    private function listing(string $title = 'iPhone Agent kiểm thử'): Listing
+    {
+        $device = DeviceUnit::create(['model_id' => ProductModel::firstOrFail()->model_id, 'ownership_status' => 'COMPANY', 'physical_status' => 'AVAILABLE']);
+        $passport = DevicePassport::create(['device_unit_id' => $device->device_unit_id, 'current_version' => 1, 'status' => 'VERIFIED']);
+        $version = PassportVersion::create(['passport_id' => $passport->passport_id, 'version_number' => 1, 'status' => 'ACTIVE', 'snapshot_data' => ['grade_code' => 'GRADE_A']]);
+        return Listing::create(['device_unit_id' => $device->device_unit_id, 'passport_version_id' => $version->version_id, 'title' => $title, 'price' => 8900000, 'status' => 'ACTIVE']);
+    }
+
+    private function askShopping(array $thread, string $body, array $extra = [])
+    {
+        return $this->postJson('/api/assistant/threads/'.$thread['id'].'/messages', $extra + [
+            'body' => $body,
+            'client_key' => (string) Str::uuid(),
+        ]);
+    }
+
     private function ask(array $thread, Order $order, string $body = 'Tôi muốn hủy đơn hàng này')
     {
         return $this->postJson('/api/assistant/threads/'.$thread['id'].'/messages', [
@@ -50,8 +66,75 @@ class AssistantAgentTest extends TestCase
         $response = $this->getJson('/api/assistant/config')->assertOk()->assertJsonPath('data.agent_enabled', true);
         $tools = collect($response->json('data.tools'));
         $this->assertSame('CONFIRMATION_REQUIRED', $tools->firstWhere('name', 'orders.request_cancellation')['access']);
+        $this->assertSame('CONFIRMATION_REQUIRED', $tools->firstWhere('name', 'cart.add')['access']);
+        $this->assertSame('CONFIRMATION_REQUIRED', $tools->firstWhere('name', 'checkout.prepare')['access']);
         $this->assertContains('So sánh điện thoại dưới 10 triệu', $response->json('data.quick_replies'));
         $response->assertJsonMissingPath('data.api_key');
+    }
+
+    public function test_agent_adds_exact_active_listing_only_after_confirmation(): void
+    {
+        $listing = $this->listing();
+        $thread = $this->thread();
+        $payload = $this->askShopping($thread, 'Thêm chiếc máy này vào giỏ', ['listing_id' => $listing->listing_id])
+            ->assertOk()->assertJsonPath('data.messages.1.payload.mode', 'AGENT')->json('data.messages.1.payload');
+
+        $action = $payload['agent_action'];
+        $this->assertSame('cart.add', $action['tool']);
+        $this->assertSame('PENDING_CONFIRMATION', $action['status']);
+        $this->assertDatabaseMissing('cart_items', ['listing_id' => $listing->listing_id]);
+        $this->assertDatabaseCount('orders', 0);
+
+        $key = (string) Str::uuid();
+        $path = '/api/assistant/threads/'.$thread['id'].'/actions/'.$action['id'].'/execute';
+        $result = $this->postJson($path, ['confirmed' => true, 'client_key' => $key])->assertOk();
+        $this->assertDatabaseHas('cart_items', ['listing_id' => $listing->listing_id]);
+        $this->assertSame('/cart', $result->json('data.messages.1.payload.agent_action.result_url'));
+        $messages = $result->json('data.messages');
+        $this->assertSame('cart.add', collect($messages)->last()['payload']['agent_trace'][0]['tool']);
+        $this->assertDatabaseCount('orders', 0);
+
+        $this->postJson($path, ['confirmed' => true, 'client_key' => $key])->assertOk();
+        $this->assertSame(1, CartItem::where('listing_id', $listing->listing_id)->count());
+    }
+
+    public function test_agent_prepares_checkout_but_never_creates_order_or_payment(): void
+    {
+        $listing = $this->listing();
+        $this->postJson('/api/buyer/cart/add', ['listing_id' => $listing->listing_id])->assertOk();
+        $thread = $this->thread();
+        $payload = $this->askShopping($thread, 'Chuẩn bị thanh toán các sản phẩm trong giỏ')
+            ->assertOk()->assertJsonPath('data.messages.1.payload.mode', 'AGENT')->json('data.messages.1.payload');
+
+        $action = $payload['agent_action'];
+        $this->assertSame('checkout.prepare', $action['tool']);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('payments', 0);
+
+        $result = $this->postJson('/api/assistant/threads/'.$thread['id'].'/actions/'.$action['id'].'/execute', [
+            'confirmed' => true,
+            'client_key' => (string) Str::uuid(),
+        ])->assertOk();
+        $this->assertSame('/checkout?source=assistant', $result->json('data.messages.1.payload.agent_action.result_url'));
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertDatabaseCount('payments', 0);
+    }
+
+    public function test_checkout_preparation_stops_when_cart_changes_after_confirmation_card(): void
+    {
+        $first = $this->listing('Máy thứ nhất');
+        $second = $this->listing('Máy thứ hai');
+        $this->postJson('/api/buyer/cart/add', ['listing_id' => $first->listing_id])->assertOk();
+        $thread = $this->thread();
+        $actionId = $this->askShopping($thread, 'Chuẩn bị checkout')->assertOk()->json('data.messages.1.payload.agent_action.id');
+        $this->postJson('/api/buyer/cart/add', ['listing_id' => $second->listing_id])->assertOk();
+
+        $this->postJson('/api/assistant/threads/'.$thread['id'].'/actions/'.$actionId.'/execute', [
+            'confirmed' => true,
+            'client_key' => (string) Str::uuid(),
+        ])->assertUnprocessable()->assertJsonValidationErrors('cart');
+        $this->assertDatabaseHas('assistant_agent_actions', ['action_id' => $actionId, 'status' => 'FAILED']);
+        $this->assertDatabaseCount('orders', 0);
     }
 
     public function test_agent_prepares_then_executes_order_cancellation_only_after_confirmation(): void

@@ -12,6 +12,7 @@ import "./storefront.css";
 import "./home-feedback.css";
 import "./assistant.css";
 import "./assistant-agent.css";
+import "./assistant-shopping.css";
 import "./vouchers.css";
 import "./payouts.css";
 import "./shipping.css";

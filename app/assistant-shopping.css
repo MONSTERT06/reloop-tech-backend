@@ -1,0 +1,50 @@
+.assistant-product-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+}
+
+.assistant-product-card > a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+}
+
+.assistant-product-card > a > div {
+  display: flex;
+  width: 60px;
+  height: 65px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.assistant-product-card > a > span {
+  min-width: 0;
+  flex: 1;
+}
+
+.assistant-product-card > a > svg {
+  flex-shrink: 0;
+  color: var(--brand-primary);
+}
+
+.assistant-product-card > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-top: 1px solid var(--line);
+  padding: 8px 10px;
+  color: var(--brand-primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.assistant-product-card > button:hover {
+  background: var(--surface-tint);
+}
