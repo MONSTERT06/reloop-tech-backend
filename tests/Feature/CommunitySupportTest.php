@@ -91,7 +91,7 @@ class CommunitySupportTest extends TestCase
         OrderFulfillment::create(['order_id' => $item->order_id, 'status' => 'DELIVERED', 'events' => []]);
         Sanctum::actingAs($this->outsider(), ['BUYER']); $this->postJson('/api/buyer/reviews', $body)->assertForbidden();
         $this->actor('BUYER');
-        $review = $this->postJson('/api/buyer/reviews', $body)->assertCreated()->assertJsonPath('data.status', 'PENDING')->json('data.review_id');
+        $review = $this->postJson('/api/buyer/reviews', $body)->assertCreated()->assertJsonPath('data.status', 'NOT_PUBLIC')->assertJsonMissingPath('data.moderation_note')->json('data.review_id');
         $this->postJson('/api/buyer/reviews', $body)->assertUnprocessable();
         $this->getJson('/api/reviews/listing/'.$item->listing_id)->assertOk()->assertJsonPath('data.summary.total', 0);
         $this->getJson('/api/reviews/highlights')->assertOk()->assertJsonCount(0, 'data.reviews')->assertJsonPath('data.summary.total', 0);
@@ -100,6 +100,9 @@ class CommunitySupportTest extends TestCase
         $this->getJson('/api/reviews/listing/'.$item->listing_id)->assertOk()->assertJsonPath('data.summary.average', 2)->assertJsonPath('data.summary.positive_percent', 0)->assertJsonPath('data.page.data.0.verified_purchase', true)->assertJsonMissingPath('data.page.data.0.customer_email');
         $this->getJson('/api/reviews/highlights')->assertOk()->assertJsonPath('data.summary.average', 2)->assertJsonPath('data.reviews.0.rating', 2)->assertJsonPath('data.reviews.0.verified_purchase', true)->assertJsonMissingPath('data.reviews.0.customer_email')->assertJsonMissingPath('data.reviews.0.moderation_note');
         $this->postJson('/api/admin/reviews/'.$review.'/moderate', ['status' => 'HIDDEN', 'note' => 'Moderation reason is recorded'])->assertOk();
+        $this->getJson('/api/admin/reviews')->assertOk()->assertJsonPath('data.page.data.0.status', 'HIDDEN')->assertJsonPath('data.page.data.0.moderation_note', 'Moderation reason is recorded');
+        $this->actor('BUYER');
+        $this->getJson('/api/buyer/reviews')->assertOk()->assertJsonPath('data.reviews.0.status', 'NOT_PUBLIC')->assertJsonMissingPath('data.reviews.0.moderation_note')->assertJsonMissingPath('data.reviews.0.customer_email');
         Sanctum::actingAs($this->outsider(), ['BUYER']);
         $this->getJson('/api/reviews/listing/'.$item->listing_id)->assertJsonPath('data.summary.total', 0);
         $this->getJson('/api/reviews/highlights')->assertJsonCount(0, 'data.reviews')->assertJsonPath('data.summary.total', 0);

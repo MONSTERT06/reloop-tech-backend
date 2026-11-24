@@ -15,7 +15,7 @@ class ReviewController extends Controller
         return $this->successResponse($showcase->present());
     }
 
-    private function present(ProductReview $review, bool $private = false): array
+    private function present(ProductReview $review, bool $admin = false, bool $owner = false): array
     {
         $data = $review->only(['review_id', 'rating', 'title', 'body', 'status', 'official_reply', 'replied_at', 'created_at']);
         $data['customer_name'] = $review->user?->full_name ?? 'Khách hàng ReLoop';
@@ -23,7 +23,11 @@ class ReviewController extends Controller
         $data['product_name'] = $review->item?->product_name;
         $data['listing_id'] = $review->listing_id;
         $data['media'] = SupportMedia::present($review->media, '/reviews/'.$review->review_id.'/media');
-        if ($private) $data += ['moderation_note' => $review->moderation_note, 'order_item_id' => $review->order_item_id, 'order_id' => $review->item?->order_id, 'customer_email' => $review->user?->email];
+        // Buyers may keep seeing their submitted content, but moderation decisions and
+        // notes are internal. All non-public states are deliberately collapsed so the
+        // owner cannot infer whether an item is hidden, blocked, deleted or still pending.
+        if ($owner && $review->status !== 'APPROVED') $data['status'] = 'NOT_PUBLIC';
+        if ($admin) $data += ['moderation_note' => $review->moderation_note, 'order_item_id' => $review->order_item_id, 'order_id' => $review->item?->order_id, 'customer_email' => $review->user?->email];
         return $data;
     }
     private function summary($query): array
@@ -56,7 +60,7 @@ class ReviewController extends Controller
         $eligible = OrderItem::with(['order.fulfillment', 'listing'])->whereHas('order', fn ($q) => $q->where('buyer_id', $request->user()->user_id)
             ->where(fn ($s) => $s->whereIn('status', ['DELIVERED', 'COMPLETED'])->orWhere(fn ($p) => $p->whereIn('status', ['PAID', 'SHIPPED'])->whereHas('fulfillment', fn ($f) => $f->where('status', 'DELIVERED')))))
             ->whereNotIn('order_item_id', $reviews->pluck('order_item_id'))->latest()->get();
-        return $this->successResponse(['reviews' => $reviews->map(fn ($r) => $this->present($r, true)), 'eligible_items' => $eligible->map(fn ($i) => $i->only(['order_item_id', 'order_id', 'listing_id', 'product_name', 'unit_price']))]);
+        return $this->successResponse(['reviews' => $reviews->map(fn ($r) => $this->present($r, false, true)), 'eligible_items' => $eligible->map(fn ($i) => $i->only(['order_item_id', 'order_id', 'listing_id', 'product_name', 'unit_price']))]);
     }
     public function store(Request $request)
     {
@@ -74,7 +78,7 @@ class ReviewController extends Controller
                     'rating' => $data['rating'], 'title' => $data['title'], 'body' => $data['body'], 'media' => $files, 'status' => 'PENDING']);
             }, 3);
         } catch (\Throwable $error) { SupportMedia::discard($files); throw $error; }
-        return $this->successResponse($this->present($review->load(['user', 'item']), true), 'Đánh giá đã được gửi và đang chờ kiểm duyệt.', 201);
+        return $this->successResponse($this->present($review->load(['user', 'item']), false, true), 'Đánh giá đã được gửi và đang chờ kiểm duyệt.', 201);
     }
     public function adminIndex(Request $request)
     {
