@@ -40,20 +40,19 @@ class CheckoutWorkflowTest extends TestCase
         $data['shipping_address']['address'] = '34 Đường khác'; $this->postJson('/api/buyer/checkout', $data)->assertConflict();
         $this->assertDatabaseCount('orders', 1);
     }
-    public function test_pickup_at_reloop_has_no_shipping_fee(): void
+    public function test_free_pickup_is_not_offered_or_accepted(): void
     {
         $listing = $this->listing();
-        $this->postJson('/api/buyer/cart/add', ['listing_id' => $listing->listing_id])->assertSuccessful();
+        $this->getJson('/api/checkout/options')->assertOk()
+            ->assertJsonMissing(['code' => 'PICKUP']);
         $data = $this->input($listing);
         $data['shipping_method'] = 'PICKUP';
-        $benefits = $this->postJson('/api/buyer/checkout/benefits', $data)->assertOk()->json('data');
-        $this->assertSame(0, (int) $benefits['shipping_fee']);
-        $this->assertSame(8900000, (int) $benefits['total_amount']);
-        $data['expected_total'] = $benefits['total_amount'];
-        $this->postJson('/api/buyer/checkout', $data)->assertCreated()
-            ->assertJsonPath('data.shipping_method', 'PICKUP')
-            ->assertJsonPath('data.shipping_fee', '0')
-            ->assertJsonPath('data.total_amount', '8900000');
+        $this->postJson('/api/buyer/checkout/benefits', $data)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('shipping_method');
+        $this->postJson('/api/buyer/checkout', $data)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('shipping_method');
     }
     public function test_qr_resumes_same_transaction_preserves_expiry_and_accepts_once(): void
     {

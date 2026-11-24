@@ -129,6 +129,7 @@ Route::middleware(['auth:sanctum', 'role:BUYER'])->prefix('buyer')->group(functi
     Route::put('/trade-in/{id}/payout-details', [\App\Http\Controllers\Api\TradeInPayoutController::class,'save'])->whereUuid('id');
     Route::post('/trade-in/{id}/payout-received', [\App\Http\Controllers\Api\TradeInPayoutController::class,'received'])->whereUuid('id')->middleware('throttle:10,1,payout-received:');
     Route::post('/orders/{id}/sandbox-payment', [\App\Http\Controllers\Api\CheckoutController::class, 'sandbox'])->whereUuid('id')->middleware('throttle:10,1,sandbox-payment:');
+    Route::put('/orders/{id}/payment-method', [\App\Http\Controllers\Api\CheckoutController::class, 'paymentMethod'])->whereUuid('id')->middleware('throttle:5,1,payment-method:');
     Route::post('/orders/{id}/cancel', [OrderCancellationController::class, 'store'])->whereUuid('id')->middleware('throttle:10,1,order-cancel:');
     Route::get('/reviews', [ReviewController::class, 'mine']);
     Route::post('/reviews', [ReviewController::class, 'store'])->middleware('throttle:10,1,review-create:');

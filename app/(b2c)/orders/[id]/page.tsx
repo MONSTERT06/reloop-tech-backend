@@ -7,7 +7,7 @@ import { useParams, useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { CheckCircle2, Clock, Mail, MapPin, RefreshCw, ShieldCheck, Truck } from "lucide-react";
 import { apiRequest, getAccessToken, loginUrl } from "@/lib/api-client";
-import { CheckoutOptions, getCheckoutOptions, getOrder, money, Order, payOrder, PaymentDetails } from "@/lib/shop-api";
+import { changeOrderPaymentMethod, CheckoutOptions, getCheckoutOptions, getOrder, money, Order, payOrder, PaymentDetails } from "@/lib/shop-api";
 import { ShopNotice } from "@/components/shop-notice";
 import { CustomerOrderCancellation } from "@/components/order-cancellation";
 
@@ -26,6 +26,7 @@ export default function OrderDetailPage() {
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const [paymentNotice, setPaymentNotice] = useState("");
+  const [paymentMethodOpen, setPaymentMethodOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
   const loadingPayment = useRef(false);
   const refresh = useCallback(async () => {
@@ -65,6 +66,15 @@ export default function OrderDetailPage() {
     try { await apiRequest(`/buyer/orders/${id}/sandbox-payment`, { method: "POST", body: JSON.stringify({ transaction_id: payment.transaction_id }) }); await refresh(); }
     catch (error) { setPaymentError(error); } finally { setPending(false); }
   }
+  async function changeToCod() {
+    if (pending || remaining === 0) return;
+    setPending(true); setPaymentError(null); setPaymentNotice("");
+    try {
+      const value = await changeOrderPaymentMethod(id, "COD");
+      setOrder(value); setPayment(undefined); setQr(""); setPaymentMethodOpen(false);
+      setNotice("Đã đổi sang thanh toán khi nhận hàng. Đơn, giá và ưu đãi được giữ nguyên.");
+    } catch (error) { setPaymentError(error); } finally { setPending(false); }
+  }
   async function copyPayment(value: string, label: string) {
     try { await navigator.clipboard.writeText(value); setPaymentNotice('Đã sao chép ' + label + '.'); }
     catch { setPaymentNotice('Chưa sao chép được. Bạn có thể chọn và sao chép thông tin trong bảng trên.'); }
@@ -94,6 +104,10 @@ export default function OrderDetailPage() {
         {order.status === "PENDING_PAYMENT" && <section className="checkout-panel payment-panel"><h2><ShieldCheck size={22} />{payment?.is_sandbox ? "Thanh toán QR thử nghiệm" : "Thanh toán đơn hàng"}</h2>
           {!order.payment_method ? <p>Đơn này được tạo ở phiên bản cũ, chưa có thông tin giao nhận. Vui lòng hủy đơn rồi đặt lại để nhập địa chỉ và chọn cách thanh toán.</p> : <>
             <ShopNotice error={paymentError} returnTo={`/orders/${id}`} />
+            {remaining !== 0 && ["BANKING", "SANDBOX"].includes(order.payment_method) && <div className="checkout-review-address">
+              <button type="button" className="checkout-text-button" disabled={pending} onClick={() => setPaymentMethodOpen(value => !value)}>{paymentMethodOpen ? "Đóng lựa chọn thanh toán" : "Đổi phương thức thanh toán"}</button>
+              {paymentMethodOpen && <div className="mt-4"><strong>Thanh toán khi nhận hàng (COD)</strong><p>Giữ nguyên mã đơn, thiết bị, địa chỉ, voucher, số dư ví đã dùng và phí vận chuyển. Sau khi xác nhận, mã QR hiện tại không còn áp dụng cho đơn này.</p><div className="checkout-action-row"><button type="button" className="btn-primary" disabled={pending} onClick={changeToCod}>{pending ? "Đang đổi…" : "Xác nhận đổi sang COD"}</button><button type="button" className="btn-secondary" disabled={pending} onClick={() => setPaymentMethodOpen(false)}>Giữ chuyển khoản</button></div></div>}
+            </div>}
             {remaining === 0 ? <div role="status"><strong>Đã hết thời gian thanh toán.</strong><p>Không chuyển tiền theo mã QR cũ. Hãy quay lại giỏ hàng để đặt lại nếu máy còn bán.</p><button className="btn-secondary mt-4" onClick={refresh}>Cập nhật đơn hàng</button></div> : payment && qr ? <>
               <div className="payment-instructions"><img className="payment-qr" src={qr} width={280} height={280} alt={payment.is_sandbox ? "QR mở trang đơn hàng thử nghiệm; không chuyển tiền thật" : "Mã VietQR chuyển khoản cho đơn hàng"} />
               <div><p className="payment-amount">{money(payment.amount)}</p>{payment.is_sandbox ? <><p className="payment-sandbox-label">CHẾ ĐỘ THỬ NGHIỆM · KHÔNG CHUYỂN TIỀN THẬT</p><p>QR mở lại trang đơn này. Dùng nút bên dưới để mô phỏng thanh toán thành công khi test đồ án.</p></> : <><p className="payment-sandbox-label">CHUYỂN KHOẢN THẬT · KIỂM TRA NGƯỜI NHẬN</p><p>Quét mã bằng ứng dụng ngân hàng và kiểm tra người thụ hưởng trước khi chuyển.</p><dl className="payment-bank"><div><dt>Ngân hàng</dt><dd>{payment.bank?.name || payment.bank?.bin}</dd></div><div><dt>Chủ tài khoản</dt><dd>{payment.bank?.account_name}</dd></div><div><dt>Số tài khoản</dt><dd>{payment.bank?.account}</dd></div><div><dt>Nội dung</dt><dd>{payment.transfer_reference}</dd></div></dl><p>{payment.automatic_confirmation ? "SePay tự xác nhận khi nhận đủ số tiền và đúng nội dung. Trang này tự kiểm tra trạng thái mỗi 5 giây; bạn không cần gửi ảnh chuyển khoản." : "Giữ nguyên số tiền và nội dung. ReLoop chỉ xác nhận sau khi đối soát nhận tiền."}</p></>}

@@ -3,7 +3,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Order, PaymentTransaction};
-use App\Services\{CheckoutService, OrderMailService, OrderReceiptService, PaymentService};
+use App\Services\{CheckoutService, OrderMailService, OrderPaymentMethodService, OrderReceiptService, PaymentService};
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -38,6 +38,14 @@ class CheckoutController extends Controller
     {
         $data = $request->validate(['transaction_id' => 'required|uuid']);
         return $this->successResponse($checkout->confirmSandbox($request->user(), $id, $data['transaction_id']));
+    }
+    public function paymentMethod(Request $request, string $id, OrderPaymentMethodService $paymentMethods)
+    {
+        $data = $request->validate(['payment_method' => 'required|in:COD', 'confirmed' => 'accepted']);
+        return $this->orderResponse(
+            $paymentMethods->change($request->user(), $id, $data['payment_method']),
+            'Đã đổi sang thanh toán khi nhận hàng. Mã QR cũ không còn áp dụng cho đơn này.'
+        );
     }
     public function reconcile(Request $request, string $id, PaymentService $payments)
     {
