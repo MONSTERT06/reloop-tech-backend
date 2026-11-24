@@ -41,10 +41,12 @@ class CheckoutController extends Controller
     }
     public function paymentMethod(Request $request, string $id, OrderPaymentMethodService $paymentMethods)
     {
-        $data = $request->validate(['payment_method' => 'required|in:COD', 'confirmed' => 'accepted']);
+        $data = $request->validate(['payment_method' => 'required|in:COD,BANKING', 'confirmed' => 'accepted']);
         return $this->orderResponse(
             $paymentMethods->change($request->user(), $id, $data['payment_method']),
-            'Đã đổi sang thanh toán khi nhận hàng. Mã QR cũ không còn áp dụng cho đơn này.'
+            $data['payment_method'] === 'COD'
+                ? 'Đã đổi sang thanh toán khi nhận hàng. Mã QR cũ không còn áp dụng cho đơn này.'
+                : 'Đã đổi sang chuyển khoản VietQR. Mã QR mới có hiệu lực trong 10 phút.'
         );
     }
     public function reconcile(Request $request, string $id, PaymentService $payments)

@@ -92,7 +92,7 @@ export interface PaymentDetails { transaction_id: string; transaction_code: stri
 export const getCheckoutOptions = () => apiRequest<CheckoutOptions>("/checkout/options");
 export const getOrder = (id: string) => apiRequest<Order>(`/buyer/orders/${encodeURIComponent(id)}`);
 export const payOrder = (id: string) => apiRequest<PaymentDetails>(`/buyer/orders/${encodeURIComponent(id)}/pay`, { method: "POST", body: "{}" });
-export const changeOrderPaymentMethod = (id: string, paymentMethod: "COD") => apiRequest<Order>(`/buyer/orders/${encodeURIComponent(id)}/payment-method`, { method: "PUT", body: JSON.stringify({ payment_method: paymentMethod, confirmed: true }) });
+export const changeOrderPaymentMethod = (id: string, paymentMethod: "COD" | "BANKING") => apiRequest<Order>(`/buyer/orders/${encodeURIComponent(id)}/payment-method`, { method: "PUT", body: JSON.stringify({ payment_method: paymentMethod, confirmed: true }) });
 export async function createOrder(listingIds: string[], input: CheckoutInput) {
   const order = await apiRequest<Order>("/buyer/checkout", {
     method: "POST", body: JSON.stringify({ listing_ids: listingIds, ...input }),

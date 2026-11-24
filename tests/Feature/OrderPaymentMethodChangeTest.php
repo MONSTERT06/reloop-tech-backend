@@ -72,6 +72,64 @@ class OrderPaymentMethodChangeTest extends TestCase
         ])->assertOk()->assertJsonPath('data.order_id', $order['order_id']);
     }
 
+    public function test_cod_order_changes_to_banking_and_gets_a_new_vietqr_window(): void
+    {
+        $listing = $this->listing();
+        $input = array_replace($this->checkoutDetails(), [
+            'listing_ids' => [$listing->listing_id],
+            'payment_method' => 'COD',
+            'customer_note' => 'Giữ nguyên đơn COD',
+        ]);
+        $order = $this->postJson('/api/buyer/checkout', $input)
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'CONFIRMED')
+            ->json('data');
+
+        $changed = $this->putJson('/api/buyer/orders/'.$order['order_id'].'/payment-method', [
+            'payment_method' => 'BANKING',
+            'confirmed' => true,
+        ])->assertOk()
+            ->assertJsonPath('data.order_id', $order['order_id'])
+            ->assertJsonPath('data.payment_method', 'BANKING')
+            ->assertJsonPath('data.status', 'PENDING_PAYMENT')
+            ->assertJsonPath('data.total_amount', $order['total_amount'])
+            ->assertJsonPath('data.shipping_fee', $order['shipping_fee'])
+            ->assertJsonPath('data.customer_note', 'Giữ nguyên đơn COD')
+            ->json('data');
+
+        $this->assertNotNull($changed['payment_expires_at']);
+        $this->assertDatabaseCount('orders', 1);
+        $this->assertDatabaseHas('reservations', ['order_id' => $order['order_id'], 'status' => 'ACTIVE']);
+
+        $payment = $this->postJson('/api/buyer/orders/'.$order['order_id'].'/pay')
+            ->assertCreated()
+            ->assertJsonPath('data.provider', 'BANKING')
+            ->assertJsonPath('data.bank.account', '113366668888')
+            ->json('data');
+        $this->assertNotEmpty($payment['qr_code']);
+        $this->assertNotEmpty($payment['transfer_reference']);
+        $this->assertDatabaseHas('payment_transactions', ['transaction_id' => $payment['transaction_id'], 'provider' => 'BANKING', 'status' => 'PENDING']);
+
+        $this->putJson('/api/buyer/orders/'.$order['order_id'].'/payment-method', [
+            'payment_method' => 'BANKING',
+            'confirmed' => true,
+        ])->assertOk()->assertJsonPath('data.order_id', $order['order_id']);
+    }
+
+    public function test_cod_cannot_change_after_fulfillment_has_started(): void
+    {
+        $listing = $this->listing();
+        $input = array_replace($this->checkoutDetails(), ['listing_ids' => [$listing->listing_id], 'payment_method' => 'COD']);
+        $order = $this->postJson('/api/buyer/checkout', $input)->assertCreated()->json('data');
+        \App\Models\OrderFulfillment::create(['order_id' => $order['order_id'], 'status' => 'PENDING', 'events' => []]);
+
+        $this->putJson('/api/buyer/orders/'.$order['order_id'].'/payment-method', [
+            'payment_method' => 'BANKING',
+            'confirmed' => true,
+        ])->assertUnprocessable();
+        $this->assertDatabaseHas('orders', ['order_id' => $order['order_id'], 'payment_method' => 'COD', 'status' => 'CONFIRMED']);
+    }
+
     public function test_paid_or_expired_order_and_other_buyer_cannot_change_payment_method(): void
     {
         $listing = $this->listing();

@@ -75,6 +75,15 @@ export default function OrderDetailPage() {
       setNotice("Đã đổi sang thanh toán khi nhận hàng. Đơn, giá và ưu đãi được giữ nguyên.");
     } catch (error) { setPaymentError(error); } finally { setPending(false); }
   }
+  async function changeToBanking() {
+    if (pending) return;
+    setPending(true); setPaymentError(null); setPaymentNotice(""); setNotice("");
+    try {
+      const value = await changeOrderPaymentMethod(id, "BANKING");
+      setOrder(value); setPayment(undefined); setQr(""); setPaymentMethodOpen(false); setNow(Date.now());
+      setPaymentNotice("Đã đổi sang chuyển khoản VietQR. Đơn, giá và ưu đãi được giữ nguyên; hãy thanh toán bằng mã QR mới trong 10 phút.");
+    } catch (error) { setPaymentError(error); } finally { setPending(false); }
+  }
   async function copyPayment(value: string, label: string) {
     try { await navigator.clipboard.writeText(value); setPaymentNotice('Đã sao chép ' + label + '.'); }
     catch { setPaymentNotice('Chưa sao chép được. Bạn có thể chọn và sao chép thông tin trong bảng trên.'); }
@@ -116,7 +125,7 @@ export default function OrderDetailPage() {
             </> : !paymentError ? <p role="status">Đang khởi tạo QR thanh toán…</p> : <button className="btn-secondary" onClick={loadPayment}>Thử tải lại QR</button>}
           </>}
         </section>}
-        {order.payment_method === "COD" && order.status === "CONFIRMED" && <section className="checkout-panel"><h2><CheckCircle2 size={22} />Đã nhận đơn COD</h2><p>Bạn không cần chuyển khoản trước. ReLoop sẽ chuẩn bị đơn và cập nhật mã vận đơn sau khi bàn giao. Số tiền cần trả khi nhận hàng: <strong>{money(order.total_amount)}</strong>.</p></section>}
+        {order.payment_method === "COD" && order.status === "CONFIRMED" && <section className="checkout-panel"><h2><CheckCircle2 size={22} />Đã nhận đơn COD</h2><p>Bạn không cần chuyển khoản trước. ReLoop sẽ chuẩn bị đơn và cập nhật mã vận đơn sau khi bàn giao. Số tiền cần trả khi nhận hàng: <strong>{money(order.total_amount)}</strong>.</p>{options?.payment_methods.some(method => method.code === "BANKING") && <div className="checkout-review-address mt-4"><button type="button" className="checkout-text-button" disabled={pending} onClick={() => setPaymentMethodOpen(value => !value)}>{paymentMethodOpen ? "Đóng lựa chọn thanh toán" : "Đổi phương thức thanh toán"}</button>{paymentMethodOpen && <div className="mt-4"><strong>Chuyển khoản ngân hàng / VietQR</strong><p>Giữ nguyên mã đơn, thiết bị, địa chỉ, voucher, số dư ví đã dùng và phí vận chuyển. Sau khi xác nhận, hệ thống tạo mã QR mới có hiệu lực trong 10 phút.</p><div className="checkout-action-row"><button type="button" className="btn-primary" disabled={pending} onClick={changeToBanking}>{pending ? "Đang đổi…" : "Xác nhận đổi sang VietQR"}</button><button type="button" className="btn-secondary" disabled={pending} onClick={() => setPaymentMethodOpen(false)}>Giữ COD</button></div></div>}</div>}{notice && <p role="status" className="admin-success mt-4">{notice}</p>}<ShopNotice error={paymentError} returnTo={`/orders/${id}`} /></section>}
         {["PAID","COMPLETED"].includes(order.status) && <section className="checkout-panel"><h2><CheckCircle2 size={22} />Thanh toán đã được xác nhận</h2><p>ReLoop đã ghi nhận {money(order.total_amount)}. {order.fulfillment?.status === "DELIVERED" ? "Đơn đã giao tới khách hàng." : "Thông tin giao hàng sẽ được cập nhật sau khi bàn giao cho đơn vị vận chuyển."}</p>{order.payment_evidence && <div className="seller-payout-status"><strong>Minh chứng đối soát thanh toán</strong><p>{order.payment_evidence.provider} · {money(order.payment_evidence.amount)}</p><p>Mã tham chiếu: <code>{order.payment_evidence.reference}</code></p>{order.payment_evidence.confirmed_at && <p>Xác nhận lúc {new Date(order.payment_evidence.confirmed_at).toLocaleString("vi-VN")}</p>}</div>}</section>}
         {order.status === "EXPIRED" && <section className="checkout-panel"><h2>Đơn đã hết hạn giữ chỗ</h2><p>Thiết bị đã được mở bán lại. Không chuyển tiền theo QR của đơn này.</p><Link className="btn-primary mt-4" href="/shop">Chọn sản phẩm và đặt lại</Link></section>}
         <section className="checkout-panel"><h2><MapPin size={22} />Thông tin nhận hàng</h2>{order.shipping_address ? <div className="checkout-review-address"><strong>{order.shipping_address.name} · {order.shipping_address.phone}</strong><p>{order.shipping_address.address}, {order.shipping_address.ward}, {order.shipping_address.province}</p><p>Email: {order.contact_email}</p>{order.customer_note && <p>Ghi chú: {order.customer_note}</p>}</div> : <p>Đơn cũ chưa ghi nhận thông tin người nhận.</p>}</section>
