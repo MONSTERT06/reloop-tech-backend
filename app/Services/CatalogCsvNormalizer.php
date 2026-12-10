@@ -58,7 +58,7 @@ class CatalogCsvNormalizer
         foreach (['source_url','image_url'] as $field) {
             if (!$this->safeUrl($data[$field])) $warn('URL', "{$field} phải là URL HTTPS công khai.", 'error');
         }
-        if (!in_array($data['category'], ['Điện thoại','Laptop','Máy tính bảng','Máy ảnh'], true)) $warn('CATEGORY','Danh mục không được hỗ trợ.','error');
+        if (!in_array($data['category'], ['Điện thoại','Laptop','Máy tính bảng','Máy ảnh','Đồng hồ'], true)) $warn('CATEGORY','Danh mục không được hỗ trợ.','error');
         if (!in_array($data['availability_source'], ['IN_STOCK','OUT_OF_STOCK','PREORDER','UNKNOWN'], true)) $warn('AVAILABILITY','Trạng thái nguồn không hợp lệ.','error');
         if ($data['data_origin']!=='CRAWLED' || $data['import_status']!=='STAGED') $warn('ORIGIN','CSV phải có metadata CRAWLED/STAGED.','error');
         if (!preg_match('/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:\d{2})$/', $data['crawled_at']) || strtotime($data['crawled_at']) === false) $warn('TIMESTAMP','Thời gian phải là ISO 8601 có múi giờ.','error');
