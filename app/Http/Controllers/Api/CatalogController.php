@@ -23,8 +23,10 @@ class CatalogController extends Controller
 
         if ($batch) {
             $active = $listings->keyBy('listing_id');
-            $products = $batch->rows()->with('offer')->whereIn('status', ['READY', 'REVIEW'])
-                ->whereNotNull('offer_id')->orderBy('row_number')->get()
+            $batchRows = $batch->rows()->with('offer')->whereIn('status', ['READY', 'REVIEW'])
+                ->whereNotNull('offer_id')->orderBy('row_number')->get();
+            $seenOfferIds = $batchRows->pluck('offer_id')->filter()->all();
+            $products = $batchRows
                 ->map(function ($row) use ($active) {
                     $offer = $row->offer;
                     $listing = $offer?->demo_listing_id ? $active->get($offer->demo_listing_id) : null;
@@ -32,7 +34,18 @@ class CatalogController extends Controller
                     return $listing ? $this->present($listing) : ($offer ? $this->presentOffer($offer) : null);
                 })->filter()->values();
 
-            return $this->successResponse($products);
+            $extraWatches = CatalogSourceOffer::where('category', 'Đồng hồ')
+                ->where('needs_review', false)
+                ->when($seenOfferIds, fn ($q) => $q->whereNotIn('id', $seenOfferIds))
+                ->orderBy('created_at')
+                ->get()
+                ->map(function (CatalogSourceOffer $offer) use ($active) {
+                    $listing = $offer->demo_listing_id ? $active->get($offer->demo_listing_id) : null;
+
+                    return $listing ? $this->present($listing) : $this->presentOffer($offer);
+                })->values();
+
+            return $this->successResponse($products->concat($extraWatches)->values());
         }
 
         return $this->successResponse($listings->map(fn (Listing $listing) => $this->present($listing)));
@@ -46,7 +59,8 @@ class CatalogController extends Controller
         if ($listing) return $this->successResponse($this->present($listing));
 
         $batch = $this->publishedBatch();
-        $offer = $batch?->rows()->where('offer_id', $listingId)->whereIn('status', ['READY', 'REVIEW'])->first()?->offer;
+        $offer = $batch?->rows()->where('offer_id', $listingId)->whereIn('status', ['READY', 'REVIEW'])->first()?->offer
+            ?? CatalogSourceOffer::where('category', 'Đồng hồ')->where('needs_review', false)->find($listingId);
         abort_unless($offer && !in_array($offer->category, ['Máy ảnh', 'Camera'], true), 404);
 
         return $this->successResponse($this->presentOffer($offer));

@@ -51,6 +51,13 @@ final class CatalogPassportBuilder
             $rows[] = $row('Bàn phím, trackpad & cổng kết nối', 'UNKNOWN', $ports
                 ? 'Nguồn công bố: '.$ports.'. Chức năng từng cổng và thao tác nhập liệu sẽ được kiểm tra khi nhập kho.'
                 : 'Bàn phím, trackpad và từng cổng kết nối sẽ được kiểm tra khi nhập kho.');
+        } elseif ($category === 'Đồng hồ') {
+            $connectivity = self::find($sourceSpecs, ['kết nối', 'bluetooth', 'gps', 'chống nước']);
+            $rows[] = $row('Cảm biến sức khỏe, Bluetooth & chống nước', $connectivity ? 'OBSERVED' : 'UNKNOWN', $connectivity
+                ? 'Theo thông số model: '.$connectivity.'. Cảm biến nhịp tim, ghép đôi và nút bấm sẽ được kiểm tra khi nhập kho.'
+                : 'Cảm biến sức khỏe, Bluetooth, GPS và nút bấm vật lý sẽ được kiểm tra khi nhập kho.');
+            $rows[] = $row('Tài khoản & khóa kích hoạt', 'UNKNOWN',
+                'Tình trạng gỡ iCloud / tài khoản hãng và khóa kích hoạt sẽ được xác nhận trước khi sản phẩm được phép bán.');
         } else {
             $camera = self::find($sourceSpecs, ['camera sau', 'camera trước', 'camera']);
             $connectivity = self::find($sourceSpecs, ['hỗ trợ mạng', 'kết nối', 'sim']);
