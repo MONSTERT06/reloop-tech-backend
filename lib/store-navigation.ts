@@ -48,7 +48,28 @@ const laptopSeriesRules:SeriesRule[]=[
   {brand:"Huawei",label:"Huawei MateBook",query:"MateBook",pattern:/\bmatebook\b/i},
 ];
 
-function cleanLaptopLabel(brand:string,rawModel:string):string{
+const seriesRules:Record<string,SeriesRule[]>={
+  laptop:laptopSeriesRules,
+  phone:[
+    {brand:"Apple",label:"iPhone 16",query:"iPhone 16",pattern:/\biphone\s*16\b/i},
+    {brand:"Apple",label:"iPhone 15",query:"iPhone 15",pattern:/\biphone\s*15\b/i},
+    {brand:"Apple",label:"iPhone 14",query:"iPhone 14",pattern:/\biphone\s*14\b/i},
+    {brand:"Apple",label:"iPhone 13",query:"iPhone 13",pattern:/\biphone\s*13\b/i},
+    {brand:"Apple",label:"iPhone 12",query:"iPhone 12",pattern:/\biphone\s*12\b/i},
+    {brand:"Apple",label:"iPhone 11",query:"iPhone 11",pattern:/\biphone\s*11\b/i},
+    {brand:"Samsung",label:"Samsung Galaxy S",query:"Samsung Galaxy S",pattern:/\bgalaxy\s*s\d+/i},
+    {brand:"Samsung",label:"Samsung Galaxy Z",query:"Samsung Galaxy Z",pattern:/\bgalaxy\s*z\b/i},
+    {brand:"Samsung",label:"Samsung Galaxy A",query:"Samsung Galaxy A",pattern:/\bgalaxy\s*a\d+/i},
+    {brand:"OPPO",label:"OPPO Reno",query:"OPPO Reno",pattern:/\boppo\b.*\breno\b/i},
+    {brand:"Xiaomi",label:"Xiaomi",query:"Xiaomi",pattern:/\bxiaomi\b/i},
+    {brand:"OnePlus",label:"OnePlus",query:"OnePlus",pattern:/\boneplus\b/i},
+    {brand:"ASUS",label:"ASUS ROG Phone",query:"ROG Phone",pattern:/\brog\s*phone\b/i},
+    {brand:"Realme",label:"Realme",query:"Realme",pattern:/\brealme\b/i},
+    {brand:"Nokia",label:"Nokia",query:"Nokia",pattern:/\bnokia\b/i},
+  ],
+};
+
+function cleanModelLabel(brand:string,rawModel:string):string{
   const cleaned=rawModel
     .replace(/\s*\/.*$/,"")
     .replace(/\bchính\s*hãng\b/gi,"")
@@ -60,8 +81,23 @@ function cleanLaptopLabel(brand:string,rawModel:string):string{
   return `${brand} ${base}`;
 }
 
+export function uniqueBrands(items:ModelSource[]):string[]{
+  const byKey=new Map<string,string>();
+  for(const item of items){
+    const raw=(item.device_unit?.product_model?.brand?.name||"").trim();
+    if(!raw)continue;
+    const key=raw.toLowerCase();
+    const prev=byKey.get(key);
+    if(!prev||(/^[a-z]/.test(prev)&&!/^[a-z]/.test(raw))||(prev===prev.toUpperCase()&&raw!==raw.toUpperCase()&&!/^[a-z]/.test(raw))){
+      byKey.set(key,raw);
+    }
+  }
+  return [...byKey.values()].sort((a,b)=>a.localeCompare(b,"vi"));
+}
+
 export function megaMenuModels(category:string,items:ModelSource[],limit=7):MegaMenuModel[]{
-  if(category!=="laptop"){
+  const rules=seriesRules[category];
+  if(!rules){
     return [...new Set(items.map(p=>p.device_unit?.product_model?.model_name).filter((v):v is string=>!!v))]
       .sort()
       .slice(0,limit)
@@ -73,8 +109,8 @@ export function megaMenuModels(category:string,items:ModelSource[],limit=7):Mega
     const rawModel=(item.device_unit?.product_model?.model_name||"").trim();
     if(!rawModel&&!item.title)continue;
     const text=`${brand} ${rawModel} ${item.title}`;
-    const matched=laptopSeriesRules.find(r=>r.pattern.test(text));
-    const key=matched?matched.label:cleanLaptopLabel(brand,rawModel||item.title);
+    const matched=rules.find(r=>r.pattern.test(text));
+    const key=matched?matched.label:cleanModelLabel(brand,rawModel||item.title);
     const query=matched?matched.query:key;
     const brandKey=(matched?.brand||brand||key).toLowerCase();
     const current=buckets.get(key);

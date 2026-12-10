@@ -4,7 +4,7 @@ import {Suspense,useEffect,useMemo,useState,useTransition} from "react";
 import {useRouter,useSearchParams} from "next/navigation";
 import {ChevronRight,SlidersHorizontal,X} from "lucide-react";
 import {getListings,Listing} from "@/lib/shop-api";
-import {priceBands,searchable,shopUrl,storeCategories} from "@/lib/store-navigation";
+import {priceBands,searchable,shopUrl,storeCategories,uniqueBrands} from "@/lib/store-navigation";
 import {deviceType} from "./device-art";
 import {ProductGrid} from "./product-grid";
 import {ShopNotice} from "./shop-notice";
@@ -18,11 +18,11 @@ function Catalog(){
   useEffect(()=>{let active=true;setLoading(true);setError(null);getListings().then(r=>{if(active)setProducts(r||[]);}).catch(e=>{if(active)setError(e);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[attempt]);
   useEffect(()=>{setLimit(12);},[category,query,brand,grade,price,storage,sort]);
   const base=products.filter(p=>category==="all"||type(p)===category);
-  const brands=[...new Set(base.map(p=>p.device_unit?.product_model?.brand?.name).filter((v):v is string=>!!v))].sort();
+  const brands=uniqueBrands(base);
   const grades=[...new Map(base.map(p=>[p.grade_code,p.grade_label_vn])).entries()];
   const storages=[...new Set(base.map(p=>p.specs?.storage_gb).filter((v):v is number=>!!v))].sort((a,b)=>a-b);
   const filtered=useMemo(()=>{
-    const band=priceBands[price];const found=products.filter(p=>(category==="all"||type(p)===category)&&(!query||searchable(query).split(/\s+/).every(word=>searchable(`${p.title} ${p.device_unit?.product_model?.model_name||""} ${p.device_unit?.product_model?.brand?.name||""}`).includes(word)))&&(brand==="all"||p.device_unit?.product_model?.brand?.name===brand)&&(grade==="all"||p.grade_code===grade)&&(storage==="all"||String(p.specs?.storage_gb)===storage)&&Number(p.price)>=band.min&&Number(p.price)<band.max);
+    const band=priceBands[price];const found=products.filter(p=>(category==="all"||type(p)===category)&&(!query||searchable(query).split(/\s+/).every(word=>searchable(`${p.title} ${p.device_unit?.product_model?.model_name||""} ${p.device_unit?.product_model?.brand?.name||""}`).includes(word)))&&(brand==="all"||(p.device_unit?.product_model?.brand?.name||"").trim().toLowerCase()===brand.toLowerCase())&&(grade==="all"||p.grade_code===grade)&&(storage==="all"||String(p.specs?.storage_gb)===storage)&&Number(p.price)>=band.min&&Number(p.price)<band.max);
     return sort==="price-asc"?found.sort((a,b)=>Number(a.price)-Number(b.price)):sort==="price-desc"?found.sort((a,b)=>Number(b.price)-Number(a.price)):found;
   },[products,category,query,brand,grade,storage,price,sort]);
   function update(key:string,value:string){const next=new URLSearchParams(params.toString());if(value&&value!=="all"&&!(key==="sort"&&value==="latest"))next.set(key,value);else next.delete(key);startTransition(()=>router.replace(`/shop${next.size?`?${next}`:""}`,{scroll:false}));}
