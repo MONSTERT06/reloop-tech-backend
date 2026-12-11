@@ -34,7 +34,8 @@ RUN mkdir -p storage/app/private storage/app/public/product-photos \
 COPY docker/production/apache-site.conf /etc/apache2/sites-available/000-default.conf
 COPY docker/production/start.sh /usr/local/bin/reloop-start
 RUN sed -i 's/^Listen 80$/Listen ${PORT}/' /etc/apache2/ports.conf \
-    && chmod +x /usr/local/bin/reloop-start
+    && chmod +x /usr/local/bin/reloop-start \
+    && printf "upload_max_filesize=12M\npost_max_size=32M\nmax_file_uploads=10\n" > /usr/local/etc/php/conf.d/uploads.ini
 
 ENV PORT=8080 APP_ENV=production APP_DEBUG=false LOG_CHANNEL=stderr
 EXPOSE 8080
