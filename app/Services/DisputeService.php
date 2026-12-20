@@ -47,6 +47,7 @@ class DisputeService
                     'request_id' => $trade?->request_id, 'inspection_id' => $inspection?->inspection_id, 'active_key' => $key, 'reason' => $data['reason'], 'title' => $data['title'], 'description' => $data['description'], 'evidence' => $files,
                     'priority' => in_array($data['reason'], ['TRANSPORT_DAMAGE', 'PART_SWAP'], true) ? 'HIGH' : 'MEDIUM', 'status' => 'OPEN']);
                 DisputeMessage::create(['dispute_id' => $case->dispute_id, 'sender_id' => $user->user_id, 'sender_role' => 'BUYER', 'client_id' => (string) Str::uuid(), 'body' => $data['description'], 'attachments' => []]);
+                if ($trade) app(TradeInReturnReceiptService::class)->markDisputed($trade);
                 return $case;
             }, 3);
         } catch (\Throwable $error) { SupportMedia::discard($files); throw $error; }
@@ -113,6 +114,7 @@ class DisputeService
                 $case->update(['status' => $status, 'resolution_type' => $type, 'resolution_note' => $data['note'], 'order_return_id' => $returnId, 'assigned_admin_id' => $admin->user_id,
                     'resolved_at' => $status === 'IN_REVIEW' ? null : now(), 'active_key' => $status === 'IN_REVIEW' ? $case->active_key : null]);
                 DisputeMessage::create(['dispute_id' => $case->dispute_id, 'sender_id' => $admin->user_id, 'sender_role' => 'ADMIN', 'client_id' => (string) Str::uuid(), 'body' => $data['note'], 'attachments' => $files]);
+                if ($case->kind === 'C2B' && $case->tradeIn) app(TradeInReturnReceiptService::class)->resolveDispute($case->tradeIn);
                 return $case;
             }, 3);
         } catch (\Throwable $error) { SupportMedia::discard($uploaded); throw $error; }

@@ -312,6 +312,7 @@ Route::prefix('v1/trade-in')
         Route::post('/estimate', [TradeInRequestController::class, 'estimate']);
         Route::post('/submit', [TradeInRequestController::class, 'submit']);
         Route::post('/{id}/respond', [TradeInRequestController::class, 'respond']);
+        Route::post('/{id}/return-receipt/confirm', [TradeInRequestController::class, 'confirmReturnReceipt'])->whereUuid('id')->middleware('throttle:10,1,return-receipt:');
         Route::get('/{id}/tracking', [TradeInRequestController::class, 'tracking']);
         Route::get('/{id}', [TradeInRequestController::class, 'show']);
     });
@@ -322,6 +323,7 @@ Route::prefix('trade-in')
         Route::post('/estimate', [TradeInRequestController::class, 'estimate']);
         Route::post('/submit', [TradeInRequestController::class, 'submit']);
         Route::post('/{id}/respond', [TradeInRequestController::class, 'respond']);
+        Route::post('/{id}/return-receipt/confirm', [TradeInRequestController::class, 'confirmReturnReceipt'])->whereUuid('id')->middleware('throttle:10,1,return-receipt:');
         Route::get('/{id}/tracking', [TradeInRequestController::class, 'tracking']);
         Route::get('/{id}', [TradeInRequestController::class, 'show']);
     });

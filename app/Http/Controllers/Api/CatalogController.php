@@ -23,13 +23,17 @@ class CatalogController extends Controller
 
         if ($batch) {
             $active = $listings->keyBy('listing_id');
+            $usedListingIds = [];
             $batchRows = $batch->rows()->with('offer')->whereIn('status', ['READY', 'REVIEW'])
                 ->whereNotNull('offer_id')->orderBy('row_number')->get();
             $seenOfferIds = $batchRows->pluck('offer_id')->filter()->all();
             $products = $batchRows
-                ->map(function ($row) use ($active) {
+                ->map(function ($row) use ($active, &$usedListingIds) {
                     $offer = $row->offer;
                     $listing = $offer?->demo_listing_id ? $active->get($offer->demo_listing_id) : null;
+                    if ($listing) {
+                        $usedListingIds[$listing->listing_id] = true;
+                    }
 
                     return $listing ? $this->present($listing) : ($offer ? $this->presentOffer($offer) : null);
                 })->filter()->values();
@@ -39,13 +43,21 @@ class CatalogController extends Controller
                 ->when($seenOfferIds, fn ($q) => $q->whereNotIn('id', $seenOfferIds))
                 ->orderBy('created_at')
                 ->get()
-                ->map(function (CatalogSourceOffer $offer) use ($active) {
+                ->map(function (CatalogSourceOffer $offer) use ($active, &$usedListingIds) {
                     $listing = $offer->demo_listing_id ? $active->get($offer->demo_listing_id) : null;
+                    if ($listing) {
+                        $usedListingIds[$listing->listing_id] = true;
+                    }
 
                     return $listing ? $this->present($listing) : $this->presentOffer($offer);
                 })->values();
 
-            return $this->successResponse($products->concat($extraWatches)->values());
+            $inventoryListings = $listings
+                ->reject(fn (Listing $listing) => isset($usedListingIds[$listing->listing_id]))
+                ->map(fn (Listing $listing) => $this->present($listing))
+                ->values();
+
+            return $this->successResponse($inventoryListings->concat($products)->concat($extraWatches)->values());
         }
 
         return $this->successResponse($listings->map(fn (Listing $listing) => $this->present($listing)));

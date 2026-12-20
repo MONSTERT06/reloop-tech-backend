@@ -17,8 +17,18 @@ export function safeReturnTo(value: string | null): string {
 
 type AuthSession = {
   access_token: string;
-  user: { full_name: string; email: string; roles: string[] };
+  user: { full_name: string; email: string; phone?: string | null; roles: string[] };
 };
+
+export function getStoredUser(): AuthSession["user"] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem("reloop_user");
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
 function saveSession(data: AuthSession) {
   window.localStorage.setItem("reloop_access_token", data.access_token);

@@ -86,9 +86,17 @@ class TradeInRepository implements TradeInRepositoryInterface
         $valuation = $this->valuationService->calculateInstantValuation((int) $data['model_id'], $data);
         $trackingCode = $data['tracking_code'] ?? $this->logisticsService->generateTrackingCode();
         $deliveryMethod = $data['delivery_method'] ?? LogisticsService::DELIVERY_DOOR_TO_DOOR;
-        $pickupAddress = $data['pickup_address'] ?? null;
-        $pickupContactName = $data['pickup_contact_name'] ?? null;
-        $pickupContactPhone = $data['pickup_contact_phone'] ?? null;
+        $carrierPickup = ($deliveryMethod === LogisticsService::DELIVERY_DOOR_TO_DOOR && ! empty($data['carrier_pickup_address']) && is_array($data['carrier_pickup_address']))
+            ? $data['carrier_pickup_address']
+            : null;
+        if ($carrierPickup && config('shipping.mode') === 'ghn_staging') {
+            app(\App\Services\GhnStagingGateway::class)->validateAddress($carrierPickup);
+        }
+        $pickupAddress = $carrierPickup
+            ? implode(', ', [$carrierPickup['address'], $carrierPickup['ward'], $carrierPickup['province']])
+            : ($data['pickup_address'] ?? null);
+        $pickupContactName = $carrierPickup['name'] ?? ($data['pickup_contact_name'] ?? null);
+        $pickupContactPhone = $carrierPickup['phone'] ?? ($data['pickup_contact_phone'] ?? null);
 
         $tradeIn = TradeInRequest::create([
             'user_id' => $userId,
@@ -111,6 +119,12 @@ class TradeInRepository implements TradeInRepositoryInterface
             'tracking_code' => $trackingCode,
             'logistics_status' => LogisticsService::STATUS_PICKUP_SCHEDULED,
         ]);
+
+        if ($carrierPickup) {
+            $tradeIn->carrier_pickup_address = $carrierPickup;
+            $tradeIn->carrier_address_version = 1;
+            $tradeIn->save();
+        }
 
         if (! empty($data['evidences']) && is_array($data['evidences'])) {
             foreach ($data['evidences'] as $evidence) {

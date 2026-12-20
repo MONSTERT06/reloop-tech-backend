@@ -65,7 +65,8 @@ class ValuationService
         $explanation = $this->explainPreliminaryPrice($modelId, $attributes);
         $preliminaryPrice = $explanation['price'];
         $summarySelections = $this->buildSummarySelections($attributes);
-        $quoteExpiresAt = Carbon::now()->addHours(48);
+        // Báo giá sơ bộ có hiệu lực 24 giờ (quy tắc R14); báo giá chính thức sau kiểm định có hiệu lực 48 giờ (R05).
+        $quoteExpiresAt = Carbon::now()->addHours(24);
 
         return [
             'preliminary_price' => $preliminaryPrice,

@@ -26,14 +26,21 @@ class ReverseShipment extends Model
         'return_address',
         'rejection_reason',
         'status',
+        'receipt_status',
         'audit_note',
         'shipped_at',
         'delivered_at',
+        'confirmation_due_at',
+        'recipient_confirmed_at',
+        'disputed_at',
     ];
 
     protected $casts = [
         'shipped_at' => 'datetime',
         'delivered_at' => 'datetime',
+        'confirmation_due_at' => 'datetime',
+        'recipient_confirmed_at' => 'datetime',
+        'disputed_at' => 'datetime',
     ];
 
     public function tradeInRequest(): BelongsTo

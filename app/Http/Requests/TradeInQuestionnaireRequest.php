@@ -73,6 +73,14 @@ class TradeInQuestionnaireRequest extends FormRequest
             'pickup_address' => 'nullable|string|max:500',
             'pickup_contact_name' => 'nullable|string|max:100',
             'pickup_contact_phone' => 'nullable|string|max:30',
+            'carrier_pickup_address' => 'nullable|array:name,phone,province,ward,address,province_id,ward_id',
+            'carrier_pickup_address.name' => 'required_with:carrier_pickup_address|string|min:2|max:100',
+            'carrier_pickup_address.phone' => ['required_with:carrier_pickup_address', 'regex:/^(?:0|\+84)(?:3[2-9]|5[25689]|7[06789]|8[1-9]|9[0-46-9])[0-9]{7}$/'],
+            'carrier_pickup_address.province' => 'required_with:carrier_pickup_address|string|max:120',
+            'carrier_pickup_address.ward' => 'required_with:carrier_pickup_address|string|max:120',
+            'carrier_pickup_address.address' => 'required_with:carrier_pickup_address|string|min:5|max:350',
+            'carrier_pickup_address.province_id' => 'required_with:carrier_pickup_address|integer|min:1',
+            'carrier_pickup_address.ward_id' => 'required_with:carrier_pickup_address|integer|min:1',
 
             // Tùy chọn bổ sung & Tương thích ngược
             'storage_gb' => 'nullable|integer',

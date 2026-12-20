@@ -15,3 +15,9 @@ Artisan::command('after-sales:retry-mail', function () {
     $this->info('Đã kiểm tra các thông báo hậu mãi đang chờ.');
 });
 \Illuminate\Support\Facades\Schedule::command('after-sales:retry-mail')->everyFiveMinutes()->withoutOverlapping(5);
+
+Artisan::command('trade-in:complete-return-receipts', function () {
+    $count = app(\App\Services\TradeInReturnReceiptService::class)->autoComplete();
+    $this->info("Đã tự động hoàn tất {$count} hồ sơ trả lại thiết bị.");
+});
+\Illuminate\Support\Facades\Schedule::command('trade-in:complete-return-receipts')->hourly()->withoutOverlapping(10);

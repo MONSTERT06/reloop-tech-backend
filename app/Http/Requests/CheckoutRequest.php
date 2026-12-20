@@ -28,7 +28,7 @@ class CheckoutRequest extends FormRequest
             'shipping_address.province_id' => 'nullable|integer|min:1',
             'shipping_address.ward_id' => 'nullable|integer|min:1',
             'shipping_address.name' => 'required|string|min:2|max:120',
-            'shipping_address.phone' => ['required', 'regex:/^(0[35789][0-9]{8}|\+84[35789][0-9]{8})$/'],
+            'shipping_address.phone' => ['required', 'regex:/^(?:0|\+84)(?:3[2-9]|5[25689]|7[06789]|8[1-9]|9[0-46-9])[0-9]{7}$/'],
             'shipping_address.province' => 'required|string|min:2|max:120',
             'shipping_address.ward' => 'required|string|min:2|max:120',
             'shipping_address.address' => 'required|string|min:5|max:500',

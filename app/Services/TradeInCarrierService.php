@@ -145,6 +145,7 @@ class TradeInCarrierService
     {
         $service=app(CarrierShippingService::class);$shipments=CarrierShipment::where('trade_request_id',$trade->request_id)->latest()->get();
         return ['request_id'=>$trade->request_id,'version'=>$trade->carrier_address_version,'pickup_address'=>$trade->carrier_pickup_address,'return_address'=>$trade->carrier_return_address,
+            'default_contact'=>['name'=>$trade->pickup_contact_name?:($trade->user?->full_name??''),'phone'=>$trade->pickup_contact_phone?:($trade->user?->phone??'')],
             'delivery_method'=>$trade->delivery_method,'status'=>$trade->logistics_status,'connection'=>$service->options(),'shipments'=>$shipments->map(fn($s)=>$service->present($s)),
             'can_edit_inbound'=>$this->editable($trade,'INBOUND'),'can_edit_return'=>$this->editable($trade,'RETURN'),'return_required'=>$trade->reverseShipment!==null,
             'fee_policy'=>'ReLoop chịu cước hai chiều trong bản thử nghiệm, không trừ vào tiền thu mua và không thu COD.'];

@@ -69,8 +69,8 @@ class LogisticsService
             'description' => 'Shipper đang trên đường giao trả thiết bị về địa chỉ ban đầu của khách hàng.',
         ],
         self::STATUS_RETURNED => [
-            'title' => 'Đã hoàn trả thành công',
-            'description' => 'Khách hàng đã nhận lại thiết bị nguyên vẹn kèm biên bản kiểm định đối soát.',
+            'title' => 'Hãng vận chuyển báo đã giao lại máy',
+            'description' => 'Chờ khách hàng kiểm tra thiết bị, phụ kiện và xác nhận hoặc mở khiếu nại trong 3 ngày.',
         ],
     ];
 
@@ -166,6 +166,9 @@ class LogisticsService
                 ]));
                 if ($newStatus === self::STATUS_RETURNED) {
                     CustodyRecord::where('request_id', $tradeInRequest->request_id)->latest()->first()?->update(['holder_type' => 'CUSTOMER', 'status' => 'RETURNED']);
+                    if ($tradeInRequest->reverseShipment) {
+                        app(TradeInReturnReceiptService::class)->delivered($tradeInRequest->reverseShipment);
+                    }
                 }
             }
 
@@ -316,10 +319,14 @@ class LogisticsService
                 'tracking_code' => $tradeIn->reverseShipment->tracking_code,
                 'carrier_name' => $tradeIn->reverseShipment->carrier_name,
                 'status' => $tradeIn->reverseShipment->status,
+                'receipt_status' => $tradeIn->reverseShipment->receipt_status,
                 'recipient_name' => $tradeIn->reverseShipment->recipient_name,
                 'return_address' => $tradeIn->reverseShipment->return_address,
                 'rejection_reason' => $tradeIn->reverseShipment->rejection_reason,
                 'audit_note' => $tradeIn->reverseShipment->audit_note,
+                'confirmation_due_at' => $tradeIn->reverseShipment->confirmation_due_at?->toIso8601String(),
+                'recipient_confirmed_at' => $tradeIn->reverseShipment->recipient_confirmed_at?->toIso8601String(),
+                'disputed_at' => $tradeIn->reverseShipment->disputed_at?->toIso8601String(),
             ] : null,
         ];
     }

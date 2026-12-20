@@ -8,6 +8,7 @@ use App\Models\ReverseShipment;
 use App\Models\TradeInRequest;
 use App\Services\BuyerService;
 use App\Services\LogisticsService;
+use App\Services\TradeInReturnReceiptService;
 use App\Services\ValuationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -91,6 +92,14 @@ class TradeInRequestController extends Controller
         $timeline = $this->logisticsService->getTrackingTimeline($id);
 
         return $this->successResponse($timeline, 'Lấy thông tin lộ trình vận đơn thành công.');
+    }
+
+    public function confirmReturnReceipt(Request $request, string $id, TradeInReturnReceiptService $receipts): JsonResponse
+    {
+        $trade = TradeInRequest::where('user_id', $request->user()->user_id)->whereKey($id)->firstOrFail();
+        $shipment = $receipts->confirm($request->user(), $trade);
+
+        return $this->successResponse($shipment, 'Đã xác nhận bạn nhận lại đúng thiết bị.');
     }
 
     /**

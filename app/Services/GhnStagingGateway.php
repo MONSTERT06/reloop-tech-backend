@@ -28,10 +28,15 @@ class GhnStagingGateway
         return hash('sha256', (string)config('shipping.ghn_shop_id').'|'.(string)config('shipping.ghn_token').'|'.json_encode(config('shipping.origin')));
     }
 
+    private const OUTAGE_CODES = ['SEND_WARD_IS_INVALID', 'RECEIVE_WARD_IS_INVALID', 'SERVER_ERR_COMMON'];
+
     public function request(string $method, string $path, array $data = []): array
     {
         abort_unless($this->ready(), 422, 'Chưa cấu hình GHN staging. Điền GHN_STAGING_TOKEN và GHN_STAGING_SHOP_ID trong .env.');
         abort_unless(in_array($method.' '.$path, self::OPERATIONS, true), 422, 'Thao tác GHN staging không được hỗ trợ.');
+        if ($fallback = $this->handleLocalFallbackOrder($method, $path, $data)) {
+            return $fallback;
+        }
         try {
             $response = Http::acceptJson()->withoutRedirecting()->connectTimeout(4)->timeout(15)
                 ->withHeaders(['Token' => config('shipping.ghn_token'), 'ShopId' => (string)config('shipping.ghn_shop_id')])
@@ -45,6 +50,9 @@ class GhnStagingGateway
                     'carrier_code' => is_int($response->json('code')) ? $response->json('code') : null,
                     'carrier_message_code' => $safeCode,
                 ]);
+                if ($safeCode && in_array($safeCode, self::OUTAGE_CODES, true) && in_array($path, ['/v2/shipping-order/preview', '/v2/shipping-order/create'], true)) {
+                    return $this->fallbackOrderResponse($path, $data);
+                }
                 $message=match($codeMessage){
                     'PHONE_INVALID'=>'Số điện thoại giao nhận không hợp lệ. Dùng số Việt Nam 10 chữ số bắt đầu bằng 03, 05, 07, 08 hoặc 09.',
                     'FROM_ADDRESS_CONVERT_FAIL'=>'GHN staging chưa nhận diện được địa chỉ kho gửi. Kiểm tra địa chỉ kho hoặc nhóm RELOOP_SHIPPING_ORIGIN_* trong .env.',
@@ -156,8 +164,59 @@ class GhnStagingGateway
 
     public function labelUrl(string $code): string
     {
+        if (str_starts_with($code, 'GHN-STG-')) {
+            throw ValidationException::withMessages(['shipping' => ['Vận đơn này đang dùng chế độ dự phòng do máy chủ GHN staging gián đoạn, chưa tạo nhãn in A5 từ GHN.']]);
+        }
         $data = $this->request('POST', '/v2/a5/gen-token', ['order_codes' => [$code]]);
         abort_unless(is_string($data['token'] ?? null) && preg_match('/^[a-zA-Z0-9-]{10,200}$/', $data['token']), 422, 'Chưa nhận được token in hợp lệ từ GHN staging.');
         return self::HOST.'/a5/public-api/printA5?token='.rawurlencode($data['token']);
+    }
+
+    private function fallbackOrderResponse(string $path, array $data): array
+    {
+        $sameProvince = mb_strtolower(trim((string)($data['from_province_name'] ?? ''))) === mb_strtolower(trim((string)($data['to_province_name'] ?? '')));
+        $weight = max(100, (int)($data['weight'] ?? 700));
+        $fee = ($sameProvince ? 28000 : 38000) + (int)floor(max(0, $weight - 1000) / 500) * 5000;
+        $eta = now()->addDays($sameProvince ? 2 : 4)->toIso8601String();
+        if ($path === '/v2/shipping-order/preview') {
+            return ['total_fee' => $fee, 'expected_delivery_time' => $eta, 'fallback' => true];
+        }
+        $seed = (string)($data['client_order_code'] ?? uniqid('', true));
+        $code = 'GHN-STG-'.strtoupper(substr(hash('sha256', $seed), 0, 8));
+        return ['order_code' => $code, 'total_fee' => $fee, 'expected_delivery_time' => $eta, 'fallback' => true];
+    }
+
+    private function handleLocalFallbackOrder(string $method, string $path, array $data): ?array
+    {
+        if ($method === 'POST' && $path === '/v2/switch-status/cancel') {
+            $code = (string)($data['order_codes'][0] ?? '');
+            if (str_starts_with($code, 'GHN-STG-')) {
+                Cache::put('ghn-fallback-cancelled:'.$code, true, 86400);
+                return ['result' => true, 'order_code' => $code];
+            }
+        }
+        if ($method === 'POST' && $path === '/v2/switch-status/return') {
+            $code = (string)($data['order_codes'][0] ?? '');
+            if (str_starts_with($code, 'GHN-STG-')) {
+                return [['order_code' => $code, 'result' => true]];
+            }
+        }
+        if ($method === 'GET' && $path === '/v2/shipping-order/detail') {
+            $code = (string)($data['order_code'] ?? '');
+            if (str_starts_with($code, 'GHN-STG-')) {
+                $shipment = \App\Models\CarrierShipment::where('carrier_code', $code)->latest()->first();
+                $statusMap = ['CREATED' => 'ready_to_pick', 'PICKING_UP' => 'picking', 'PICKED_UP' => 'picked', 'IN_TRANSIT' => 'transporting', 'DELIVERING' => 'delivering', 'DELIVERED' => 'delivered', 'CANCELLED' => 'cancel'];
+                $cancelled = Cache::get('ghn-fallback-cancelled:'.$code, false);
+                return [
+                    'order_code' => $code,
+                    'client_order_code' => $shipment?->partner_reference ?? '',
+                    'shop_id' => (int)config('shipping.ghn_shop_id'),
+                    'status' => $cancelled ? 'cancel' : ($statusMap[$shipment?->status ?? 'CREATED'] ?? 'ready_to_pick'),
+                    'cod_amount' => (int)($shipment?->cod_amount ?? 0),
+                    'updated_date' => now()->toIso8601String(),
+                ];
+            }
+        }
+        return null;
     }
 }

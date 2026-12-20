@@ -20,7 +20,7 @@ class TradeInCarrierController extends Controller
     {
         $data=$r->validate(['direction'=>'required|in:INBOUND,RETURN','expected_version'=>'required|integer|min:0','confirmed'=>'accepted',
             'address'=>'required|array:name,phone,province,ward,address,province_id,ward_id','address.name'=>'required|string|min:2|max:100',
-            'address.phone'=>['required','regex:/^(0[35789][0-9]{8}|\+84[35789][0-9]{8})$/'],'address.province'=>'required|string|max:120','address.ward'=>'required|string|max:120',
+            'address.phone'=>['required','regex:/^(?:0|\+84)(?:3[2-9]|5[25689]|7[06789]|8[1-9]|9[0-46-9])[0-9]{7}$/'],'address.province'=>'required|string|max:120','address.ward'=>'required|string|max:120',
             'address.address'=>'required|string|min:5|max:350','address.province_id'=>'required|integer|min:1','address.ward_id'=>'required|integer|min:1']);
         return $this->successResponse($service->room($service->saveAddress($r->user(),$this->trade($r,$id),$data)));
     }

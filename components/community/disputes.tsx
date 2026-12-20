@@ -29,7 +29,8 @@ export function DisputeList({ mode }: { mode: Mode }) {
 type Choices = { orders: { order_id: string; items: { listing_id: string; product_name: string }[] }[]; trade_ins: { request_id: string; tracking_code: string; model_name: string; status: string }[] };
 export function NewDispute() {
   const params = useSearchParams(); const router = useRouter(); const { data, error, loading } = useAdminData<Choices>("/buyer/disputes/choices");
-  const [kind, setKind] = useState(params.get("kind") === "C2B" ? "C2B" : "B2C"); const [reason, setReason] = useState("OTHER"); const [files, setFiles] = useState<File[]>([]); const [pending, setPending] = useState(false); const [actionError, setActionError] = useState<unknown>(null); const busy = useRef(false);
+  const initialReason = params.get("reason") || "OTHER";
+  const [kind, setKind] = useState(params.get("kind") === "C2B" ? "C2B" : "B2C"); const [reason, setReason] = useState(Object.hasOwn(disputeReasons, initialReason) ? initialReason : "OTHER"); const [files, setFiles] = useState<File[]>([]); const [pending, setPending] = useState(false); const [actionError, setActionError] = useState<unknown>(null); const busy = useRef(false);
   const choices = data ? kind === "B2C" ? data.orders.flatMap(order => order.items.map(item => ({ value: `${order.order_id}:${item.listing_id}`, label: `${item.product_name} · Đơn #${order.order_id.slice(0, 8).toUpperCase()}` }))) : data.trade_ins.map(trade => ({ value: trade.request_id, label: `${trade.model_name} · ${trade.tracking_code}` })) : [];
   const selectedDefault = kind === "C2B" ? params.get("request") || "" : params.get("order") && params.get("listing") ? `${params.get("order")}:${params.get("listing")}` : "";
   async function submit(event: FormEvent<HTMLFormElement>) {
