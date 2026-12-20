@@ -305,11 +305,14 @@ Route::prefix('v1/buyer')
 // ==========================================
 // 6. C2B TRADE-IN WORKFLOW (/api/v1/trade-in/*)
 // ==========================================
+// Public instant trade-in estimate (KEH flow: view preliminary 24h quote before signing in or entering contact details).
+Route::post('/v1/trade-in/estimate', [TradeInRequestController::class, 'estimate'])->middleware('throttle:30,1,trade-in-estimate:');
+Route::post('/trade-in/estimate', [TradeInRequestController::class, 'estimate'])->middleware('throttle:30,1,trade-in-estimate:');
+
 Route::prefix('v1/trade-in')
     ->middleware(['auth:sanctum', 'role:BUYER'])
     ->group(function () {
         Route::get('/', [TradeInRequestController::class, 'index']);
-        Route::post('/estimate', [TradeInRequestController::class, 'estimate']);
         Route::post('/submit', [TradeInRequestController::class, 'submit']);
         Route::post('/{id}/respond', [TradeInRequestController::class, 'respond']);
         Route::post('/{id}/return-receipt/confirm', [TradeInRequestController::class, 'confirmReturnReceipt'])->whereUuid('id')->middleware('throttle:10,1,return-receipt:');
@@ -320,7 +323,6 @@ Route::prefix('v1/trade-in')
 Route::prefix('trade-in')
     ->middleware(['auth:sanctum', 'role:BUYER'])
     ->group(function () {
-        Route::post('/estimate', [TradeInRequestController::class, 'estimate']);
         Route::post('/submit', [TradeInRequestController::class, 'submit']);
         Route::post('/{id}/respond', [TradeInRequestController::class, 'respond']);
         Route::post('/{id}/return-receipt/confirm', [TradeInRequestController::class, 'confirmReturnReceipt'])->whereUuid('id')->middleware('throttle:10,1,return-receipt:');
