@@ -50,7 +50,7 @@ class GhnStagingGateway
                     'carrier_code' => is_int($response->json('code')) ? $response->json('code') : null,
                     'carrier_message_code' => $safeCode,
                 ]);
-                if ($path === '/v2/shipping-order/detail-by-client-code' && $response->status() === 400) {
+                if ($path === '/v2/shipping-order/detail-by-client-code' && ($response->status() === 400 || $response->json('code') === 400)) {
                     $rawMsg = mb_strtolower((string)($response->json('message') ?? ''));
                     if (str_contains($rawMsg, 'không tồn tại') || str_contains($rawMsg, 'not found')) {
                         return ['not_found' => true];

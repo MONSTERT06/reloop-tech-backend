@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Landmark, RefreshCw } from "lucide-react";
-import { apiRequest } from "@/lib/api-client";
+import { apiRequest, getSavedBank, getStoredUser, saveSavedBank, toBankAccountName } from "@/lib/api-client";
 import { money } from "@/lib/shop-api";
 import { usePrivateRealtime } from "@/lib/realtime";
 import { ShopNotice } from "../shop-notice";
@@ -35,12 +35,13 @@ export function SellerPayout({ requestId }: { requestId: string }) {
     return () => { window.removeEventListener("focus", load); clearInterval(timer); };
   }, [load]);
   usePrivateRealtime(`trade-in-order.${requestId}`, "TradeInQuoteUpdated", load);
-  function edit() { setInput(data?.details ? { method: data.details.method || "BANK_TRANSFER", bank_bin: data.details.bank_bin || "", account_number: data.details.account_number || "", account_name: data.details.account_name || "" } : { method: "BANK_TRANSFER", bank_bin: "", account_number: "", account_name: "" }); setEditVersion(data?.details_version || 0); setEditing(true); setNotice(""); }
+  function edit() { const saved = getSavedBank(); setInput(data?.details ? { method: data.details.method || "BANK_TRANSFER", bank_bin: data.details.bank_bin || saved?.bank_bin || "", account_number: data.details.account_number || saved?.account_number || "", account_name: data.details.account_name || saved?.account_name || toBankAccountName(getStoredUser()?.full_name) } : { method: "BANK_TRANSFER", bank_bin: saved?.bank_bin || "", account_number: saved?.account_number || "", account_name: saved?.account_name || toBankAccountName(getStoredUser()?.full_name) }); setEditVersion(data?.details_version || 0); setEditing(true); setNotice(""); }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (pending || !data) return;
     setPending(true); setError(null);
     try {
       setData(await apiRequest<SellerPayoutData>(`/buyer/trade-in/${requestId}/payout-details`, { method: "PUT", body: JSON.stringify({ ...input, expected_version: editVersion, confirmed: true }) }));
+      if (input.method === "BANK_TRANSFER") saveSavedBank(input);
       setEditing(false); setNotice("Đã lưu phương thức nhận giá trị thu mua.");
     } catch (error) { setError(error); } finally { setPending(false); }
   }

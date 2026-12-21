@@ -140,3 +140,35 @@ export function saveSavedAddress(address: SavedGhnAddress | null | undefined): v
     }));
   } catch {}
 }
+
+export type SavedBankAccount = { bank_bin: string; account_number: string; account_name: string };
+
+export function toBankAccountName(value?: string | null): string {
+  if (!value) return "";
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "D").replace(/[^a-zA-Z\s]/g, " ").replace(/\s+/g, " ").trim().toUpperCase();
+}
+
+export function getSavedBank(): SavedBankAccount | null {
+  if (typeof window === "undefined") return null;
+  const user = getStoredUser();
+  if (!user?.email) return null;
+  try {
+    const raw = window.localStorage.getItem(`reloop_saved_bank:${user.email.toLowerCase()}`);
+    return raw ? (JSON.parse(raw) as SavedBankAccount) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSavedBank(bank: Partial<SavedBankAccount> | null | undefined): void {
+  if (typeof window === "undefined" || !bank?.bank_bin || !bank?.account_number || !bank?.account_name) return;
+  const user = getStoredUser();
+  if (!user?.email) return;
+  try {
+    window.localStorage.setItem(`reloop_saved_bank:${user.email.toLowerCase()}`, JSON.stringify({
+      bank_bin: bank.bank_bin,
+      account_number: bank.account_number.replace(/\D/g, ""),
+      account_name: bank.account_name.trim().toUpperCase(),
+    }));
+  } catch {}
+}
