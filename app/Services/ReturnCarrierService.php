@@ -79,6 +79,7 @@ class ReturnCarrierService
         $this->guard(); $q=ShippingQuote::find($s->shipping_quote_id);
         if (!$q||(string)($q->details['shop_id']??'')!==(string)config('shipping.ghn_shop_id')) $this->fail('Kho GHN không khớp vận đơn hoàn.');
         $r=$this->ghn->request('GET',$s->carrier_code?'/v2/shipping-order/detail':'/v2/shipping-order/detail-by-client-code',$s->carrier_code?['order_code'=>$s->carrier_code]:['client_order_code'=>$s->partner_reference]);
+        if (!$s->carrier_code && $s->status==='UNCERTAIN' && !empty($r['not_found'])) { $s->update(['status'=>'CANCELLED','operation'=>null,'synced_at'=>now(),'last_error'=>'GHN xác nhận chưa tạo vận đơn cho mã tham chiếu này. Bạn có thể tính cước và tạo lại.']); return $s->fresh(); }
         $reference=($r['client_order_code']??'')===$s->partner_reference||($s->carrier_code&&($r['order_code']??'')===$s->carrier_code&&($r['status']??'')==='cancel'&&empty($r['client_order_code']));
         if (!$reference||(string)($r['shop_id']??'')!==(string)config('shipping.ghn_shop_id')||empty($r['order_code'])||($s->carrier_code&&$s->carrier_code!==$r['order_code'])) $this->fail('Mã hãng, kho hoặc tham chiếu không khớp.');
         if (($r['cod_amount']??null)!==0) $this->fail('Hàng hoàn không được thu COD. Chưa áp dụng trạng thái.');

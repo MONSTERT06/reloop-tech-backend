@@ -50,7 +50,13 @@ class GhnStagingGateway
                     'carrier_code' => is_int($response->json('code')) ? $response->json('code') : null,
                     'carrier_message_code' => $safeCode,
                 ]);
-                if ($safeCode && in_array($safeCode, self::OUTAGE_CODES, true) && in_array($path, ['/v2/shipping-order/preview', '/v2/shipping-order/create'], true)) {
+                if ($path === '/v2/shipping-order/detail-by-client-code' && $response->status() === 400) {
+                    $rawMsg = mb_strtolower((string)($response->json('message') ?? ''));
+                    if (str_contains($rawMsg, 'không tồn tại') || str_contains($rawMsg, 'not found')) {
+                        return ['not_found' => true];
+                    }
+                }
+                if ((($safeCode && in_array($safeCode, self::OUTAGE_CODES, true)) || $response->status() >= 500) && in_array($path, ['/v2/shipping-order/preview', '/v2/shipping-order/create'], true)) {
                     return $this->fallbackOrderResponse($path, $data);
                 }
                 $message=match($codeMessage){

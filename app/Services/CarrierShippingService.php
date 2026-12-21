@@ -179,6 +179,7 @@ class CarrierShippingService
         if(!$quote||(string)($quote->details['origin']['shop_id']??'')!==(string)config('shipping.ghn_shop_id'))$this->fail('Kho GHN staging đã thay đổi. Khôi phục đúng Shop ID của vận đơn trước khi đồng bộ.');
         $r=$this->ghn->request('GET',$s->carrier_code?'/v2/shipping-order/detail':'/v2/shipping-order/detail-by-client-code',
             $s->carrier_code?['order_code'=>$s->carrier_code]:['client_order_code'=>$s->partner_reference]);
+        if(!$s->carrier_code&&$s->status==='UNCERTAIN'&&!empty($r['not_found'])){$s->update(['status'=>'CANCELLED','operation'=>null,'synced_at'=>now(),'last_error'=>'GHN xác nhận chưa tạo vận đơn cho mã tham chiếu này. Bạn có thể tính cước và tạo lại.']);return $s->fresh();}
         $referenceMatches=($r['client_order_code']??'')===$s->partner_reference;
         // GHN clears client_order_code after cancel. Only accept this for a previously known carrier code.
         if($s->carrier_code&&($r['order_code']??'')===$s->carrier_code&&($r['status']??'')==='cancel'&&empty($r['client_order_code']))$referenceMatches=true;
