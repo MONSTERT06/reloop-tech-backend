@@ -33,7 +33,7 @@ class OrderReceiptTest extends TestCase
         $order->fulfillment()->update(['status'=>'DELIVERED','events'=>[['status'=>'DELIVERED','at'=>$delivered->toIso8601String()]]]);
 
         $this->getJson('/api/buyer/orders/'.$order->order_id)->assertOk()
-            ->assertJsonPath('data.return_policy.request_days',3)
+            ->assertJsonPath('data.return_policy.request_days',15)
             ->assertJsonPath('data.return_policy.can_confirm_received',true)
             ->assertJsonPath('data.payment_evidence.reference','BANK-REFERENCE-001');
         $first=$this->postJson('/api/buyer/orders/'.$order->order_id.'/received')->assertOk()
@@ -43,7 +43,7 @@ class OrderReceiptTest extends TestCase
             ->json('data.buyer_received_at');
         $this->postJson('/api/buyer/orders/'.$order->order_id.'/received')->assertOk()->assertJsonPath('data.buyer_received_at',$first);
 
-        $order->fulfillment()->update(['events'=>[['status'=>'DELIVERED','at'=>now()->subDays(4)->toIso8601String()]]]);
+        $order->fulfillment()->update(['events'=>[['status'=>'DELIVERED','at'=>now()->subDays(16)->toIso8601String()]]]);
         $this->getJson('/api/buyer/orders/'.$order->order_id)->assertOk()->assertJsonPath('data.return_policy.can_return',false);
     }
 }
