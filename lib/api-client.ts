@@ -109,3 +109,34 @@ export async function logout(): Promise<void> {
   window.localStorage.removeItem("reloop_user");
   window.dispatchEvent(new Event("reloop:auth"));
 }
+
+export type SavedGhnAddress = { name?: string; phone?: string; province?: string; province_id?: number; ward?: string; ward_id?: number; address?: string };
+
+export function getSavedAddress(): SavedGhnAddress | null {
+  if (typeof window === "undefined") return null;
+  const user = getStoredUser();
+  if (!user?.email) return null;
+  try {
+    const raw = window.localStorage.getItem(`reloop_saved_address:${user.email.toLowerCase()}`);
+    return raw ? (JSON.parse(raw) as SavedGhnAddress) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSavedAddress(address: SavedGhnAddress | null | undefined): void {
+  if (typeof window === "undefined" || !address?.province_id || !address?.ward_id || !address?.address) return;
+  const user = getStoredUser();
+  if (!user?.email) return;
+  try {
+    window.localStorage.setItem(`reloop_saved_address:${user.email.toLowerCase()}`, JSON.stringify({
+      name: address.name || user.full_name || "",
+      phone: address.phone || user.phone || "",
+      province: address.province || "",
+      province_id: address.province_id,
+      ward: address.ward || "",
+      ward_id: address.ward_id,
+      address: address.address,
+    }));
+  } catch {}
+}

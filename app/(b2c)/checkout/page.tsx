@@ -4,8 +4,8 @@ import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, CreditCard, MapPin, ShieldCheck, Truck } from "lucide-react";
-import { apiRequest, getAccessToken, loginUrl } from "@/lib/api-client";
-import { CartItem, CheckoutInput, CheckoutOptions, ShippingQuote, createOrder, getCart, getCheckoutOptions, money } from "@/lib/shop-api";
+import { apiRequest, getAccessToken, getSavedAddress, loginUrl, saveSavedAddress } from "@/lib/api-client";
+import { CartItem, CheckoutInput, CheckoutOptions, Order, ShippingQuote, createOrder, getCart, getCheckoutOptions, money } from "@/lib/shop-api";
 import { ShopNotice } from "@/components/shop-notice";
 import { CheckoutBenefitsPanel } from "@/components/checkout-benefits";
 import { useCheckoutBenefits } from "@/lib/checkout-benefits";
@@ -48,7 +48,42 @@ export default function CheckoutPage() {
     setInput(current => ({ ...current, reward_code: query.get("voucher") || "", use_wallet: query.get("wallet") === "1" }));
     try {
       const user = JSON.parse(localStorage.getItem("reloop_user") || "{}");
-      setInput(current => ({ ...current, contact_email: user.email || "", shipping_address: { ...current.shipping_address, name: user.full_name || "", phone: user.phone || "" } }));
+      const savedAddr = getSavedAddress();
+      setInput(current => ({
+        ...current,
+        contact_email: user.email || "",
+        shipping_address: {
+          ...current.shipping_address,
+          name: savedAddr?.name || user.full_name || "",
+          phone: savedAddr?.phone || user.phone || "",
+          province: savedAddr?.province || "",
+          province_id: savedAddr?.province_id,
+          ward: savedAddr?.ward || "",
+          ward_id: savedAddr?.ward_id,
+          address: savedAddr?.address || "",
+        },
+      }));
+      if (!savedAddr?.province_id) {
+        apiRequest<Order[]>("/buyer/orders").then(orders => {
+          if (!active) return;
+          const prev = orders.find(o => o.shipping_address?.province_id && o.shipping_address?.ward_id)?.shipping_address;
+          if (!prev) return;
+          saveSavedAddress(prev);
+          setInput(current => current.shipping_address.province_id ? current : {
+            ...current,
+            shipping_address: {
+              ...current.shipping_address,
+              name: current.shipping_address.name || prev.name || "",
+              phone: current.shipping_address.phone || prev.phone || "",
+              province: prev.province || "",
+              province_id: prev.province_id,
+              ward: prev.ward || "",
+              ward_id: prev.ward_id,
+              address: current.shipping_address.address || prev.address || "",
+            },
+          });
+        }).catch(() => {});
+      }
     } catch {}
     Promise.all([getCart(), getCheckoutOptions()]).then(([cart, data]) => {
       if (!active) return;
@@ -87,6 +122,7 @@ export default function CheckoutPage() {
       const key = sessionStorage.getItem(storageKey) || crypto.randomUUID();
       sessionStorage.setItem(storageKey, key);
       const order = await createOrder(ids, { ...confirmed, checkout_key: key });
+      saveSavedAddress(input.shipping_address);
       router.replace(`/orders/${order.order_id}?placed=1`);
     } catch (error) { setError(error); setReview(false); benefits.refresh(); }
     finally { submitting.current = false; setPending(false); }

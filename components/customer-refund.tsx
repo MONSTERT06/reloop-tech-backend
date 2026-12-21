@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
 import { money } from "@/lib/shop-api";
@@ -36,6 +37,7 @@ export function CustomerRefundPanel({ kind, id, admin = false, changed }: { kind
       {data.can_complete && <>{qr && <div className="refund-qr"><img src={qr} width={260} height={260} alt="QR chuyển tiền hoàn về tài khoản khách hàng" /><strong>{money(r.cash_amount)}</strong><p>Nội dung: {data.memo}</p><p>Quét QR có thể chuyển tiền thật. Chỉ chuyển một lần và kiểm tra tên người nhận trên ứng dụng ngân hàng.</p></div>}<form className="after-sales-form" onSubmit={complete}>{r.cash_amount > 0 && <label>Mã giao dịch ngân hàng đã hoàn tất<input name="bank_reference" required minLength={3} maxLength={120} autoComplete="off" /></label>}<label>Ghi chú đối soát<textarea name="note" minLength={10} maxLength={1000} required /></label><label className="after-sales-check"><input type="checkbox" required />{r.cash_amount > 0 ? "Đã chuyển đúng số tiền đến đúng tài khoản và kiểm tra giao dịch thành công." : "Xác nhận cộng lại phần Ví ReLoop đã thanh toán cho đơn."}</label><button className="btn-primary" disabled={pending}>Xác nhận đối soát hoàn tiền</button></form><details><summary>Chưa chuyển tiền và cần sửa thông tin</summary><form className="after-sales-form" onSubmit={e => { e.preventDefault(); const values = Object.fromEntries(new FormData(e.currentTarget)); void act("reopen", { ...values, preparation_token: data.preparation_token, confirmed_no_transfer: true }); }}><label>Lý do mở lại<textarea name="note" required minLength={10} maxLength={1000} /></label><label className="after-sales-check"><input type="checkbox" required />Tôi xác nhận chưa chuyển tiền, không có giao dịch đang chờ hoặc chưa rõ kết quả.</label><button className="btn-secondary" disabled={pending}>Mở lại thông tin nhận tiền</button></form></details></>}
       {admin && r.status === "PROCESSING" && !data.can_complete && <p>Khoản hoàn đang được nhân viên khác xử lý. Không chuyển thêm tiền.</p>}
       {r.completed_at && <p>Đã đối soát lúc {new Date(r.completed_at).toLocaleString("vi-VN")} · Mã: {r.bank_reference}</p>}
+      {!admin && r.status === "COMPLETED" && r.cash_amount > 0 && <div className="after-sales-notice"><p>Tiền hoàn qua ngân hàng có thể mất 1–3 ngày làm việc tùy ngân hàng. Nếu chưa nhận được tiền, hãy đối chiếu sao kê theo mã giao dịch <strong>{r.bank_reference}</strong> và gửi yêu cầu tra soát.</p><div className="after-sales-actions"><Link href="/support" className="btn-secondary">Chưa nhận được tiền? Gửi yêu cầu tra soát →</Link></div></div>}
       {!!r.events.length && <details><summary>Lịch sử tiền hoàn</summary><ol className="after-sales-timeline">{r.events.map((event, index) => <li key={index}><p>{event.note}</p><time>{new Date(event.at).toLocaleString("vi-VN")}</time></li>)}</ol></details>}
     </>}
   </section>;

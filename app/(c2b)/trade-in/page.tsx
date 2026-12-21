@@ -4,8 +4,8 @@ import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, ClipboardCheck, PackageCheck, RefreshCw, RotateCcw, ShieldCheck, Truck } from "lucide-react";
-import { ApiError, apiRequest, getAccessToken, getStoredUser, loginUrl } from "@/lib/api-client";
-import { money, ShippingAddress } from "@/lib/shop-api";
+import { ApiError, apiRequest, getAccessToken, getSavedAddress, getStoredUser, loginUrl, saveSavedAddress } from "@/lib/api-client";
+import { money, Order, ShippingAddress } from "@/lib/shop-api";
 import { GhnAddressFields } from "@/components/ghn-address-fields";
 import { ShopNotice } from "@/components/shop-notice";
 import {ValuationBasis,ValuationBasisData} from "@/components/discovery/valuation-basis";
@@ -18,7 +18,7 @@ const steps=["Thiết bị","Báo giá","Liên hệ","Gửi máy"];
 
 export default function TradeInPage(){
   const router=useRouter();const [models,setModels]=useState<{model_id:number;model_name:string}[]>([]);const [form,setForm]=useState(defaults);const [pickup,setPickup]=useState<ShippingAddress>(emptyPickup);const [step,setStep]=useState(1);const [quote,setQuote]=useState<Quote|null>(null);const [loading,setLoading]=useState(true);const [pending,setPending]=useState(false);const [error,setError]=useState<unknown>(null);const busy=useRef(false);
-  useEffect(()=>{let active=true;let saved:Partial<typeof defaults>&{_resumeQuote?:Quote;_resumeStep?:number}={};try{saved=JSON.parse(sessionStorage.getItem("reloop-trade-in-draft")||"{}");}catch{}const user=getStoredUser();apiRequest<{model_id:number;model_name:string}[]>("/catalog/models").then(items=>{if(!active)return;setModels(items);const model=items.find(item=>item.model_id===saved.model_id)||items[0];setForm({...defaults,...saved,model_id:model?.model_id||0,pickup_contact_name:saved.pickup_contact_name||user?.full_name||"",pickup_contact_phone:saved.pickup_contact_phone||user?.phone||""});if(saved._resumeQuote&&getAccessToken()){setQuote(saved._resumeQuote);setStep(saved._resumeStep||3);}}).catch(error=>{if(active)setError(error);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[]);
+  useEffect(()=>{let active=true;let saved:Partial<typeof defaults>&{_resumeQuote?:Quote;_resumeStep?:number}={};try{saved=JSON.parse(sessionStorage.getItem("reloop-trade-in-draft")||"{}");}catch{}const user=getStoredUser();const savedAddr=getSavedAddress();if(savedAddr?.province_id){setPickup(prev=>prev.province_id?prev:{...emptyPickup,name:savedAddr.name||user?.full_name||"",phone:savedAddr.phone||user?.phone||"",province:savedAddr.province||"",province_id:savedAddr.province_id,ward:savedAddr.ward||"",ward_id:savedAddr.ward_id,address:savedAddr.address||""});}else if(getAccessToken()){apiRequest<Order[]>("/buyer/orders").then(orders=>{if(!active)return;const prevAddr=orders.find(o=>o.shipping_address?.province_id&&o.shipping_address?.ward_id)?.shipping_address;if(!prevAddr)return;saveSavedAddress(prevAddr);setPickup(curr=>curr.province_id?curr:{...emptyPickup,name:prevAddr.name||user?.full_name||"",phone:prevAddr.phone||user?.phone||"",province:prevAddr.province||"",province_id:prevAddr.province_id,ward:prevAddr.ward||"",ward_id:prevAddr.ward_id,address:prevAddr.address||""});}).catch(()=>{});}apiRequest<{model_id:number;model_name:string}[]>("/catalog/models").then(items=>{if(!active)return;setModels(items);const model=items.find(item=>item.model_id===saved.model_id)||items[0];setForm({...defaults,...saved,model_id:model?.model_id||0,pickup_contact_name:saved.pickup_contact_name||savedAddr?.name||user?.full_name||"",pickup_contact_phone:saved.pickup_contact_phone||savedAddr?.phone||user?.phone||""});if(saved._resumeQuote&&getAccessToken()){setQuote(saved._resumeQuote);setStep(saved._resumeStep||3);}}).catch(error=>{if(active)setError(error);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[]);
   const selected=models.find(item=>item.model_id===form.model_id);
   function field(key:keyof typeof defaults,value:string|number){setForm(prev=>({...prev,[key]:value}));if(["model_id","storage_gb","cosmetic_condition","screen_status","battery_status","accessories"].includes(key))setQuote(null);}
   function signIn(resumeStep=3){sessionStorage.setItem("reloop-trade-in-draft",JSON.stringify({...form,_resumeQuote:quote||undefined,_resumeStep:resumeStep}));router.push(loginUrl("/trade-in"));}
@@ -36,6 +36,7 @@ export default function TradeInPage(){
         const carrierPickup=isPickup&&pickup.province_id&&pickup.ward_id?{name:form.pickup_contact_name.trim(),phone:form.pickup_contact_phone.trim(),province:pickup.province,province_id:pickup.province_id,ward:pickup.ward,ward_id:pickup.ward_id,address:pickup.address.trim()}:undefined;
         const fullAddress=carrierPickup?[carrierPickup.address,carrierPickup.ward,carrierPickup.province].join(", "):pickup.address.trim();
         const request=await apiRequest<{request_id:string}>("/v1/trade-in/submit",{method:"POST",body:JSON.stringify({...form,pickup_address:isPickup?fullAddress:undefined,carrier_pickup_address:carrierPickup})});
+        if(carrierPickup)saveSavedAddress(carrierPickup);
         sessionStorage.removeItem("reloop-trade-in-draft");router.push(`/trade-in/requests/${request.request_id}`);
       }
     }catch(error){if(error instanceof ApiError&&error.status===401)signIn(step);else setError(error);}
